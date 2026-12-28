@@ -7,6 +7,7 @@ type AnyTLSInboundOptions struct {
 	InboundTLSOptionsContainer
 	Users         []AnyTLSUser               `json:"users,omitempty"`
 	PaddingScheme badoption.Listable[string] `json:"padding_scheme,omitempty"`
+	Transport     *V2RayTransportOptions     `json:"transport,omitempty"`
 }
 
 type AnyTLSUser struct {
@@ -23,4 +24,5 @@ type AnyTLSOutboundOptions struct {
 	IdleSessionTimeout       badoption.Duration `json:"idle_session_timeout,omitempty"`
 	MinIdleSession           int                `json:"min_idle_session,omitempty"`
 	ClientMetadata           string             `json:"client_metadata,omitempty"`
+	Transport                *V2RayTransportOptions `json:"transport,omitempty"`
 }
