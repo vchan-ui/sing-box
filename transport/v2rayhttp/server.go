@@ -9,6 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/http2"
+	"golang.org/x/net/http2/h2c"
+
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/badhttp"
 	"github.com/sagernet/sing-box/common/tls"
@@ -64,6 +67,16 @@ func NewServer(ctx context.Context, logger logger.ContextLogger, options option.
 		},
 	}
 	badhttp.ConfigureHTTP2(server.httpServer)
+	return server, nil
+}
+
+
+func NewH2CServer(ctx context.Context, logger logger.ContextLogger, options option.V2RayHTTPOptions, handler adapter.V2RayServerTransportHandler) (*Server, error) {
+	server, err := NewServer(ctx, logger, options, nil, handler)
+	if err != nil {
+		return nil, err
+	}
+	server.httpServer.Handler = h2c.NewHandler(server, &http2.Server{})
 	return server, nil
 }
 
