@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSplitSessionActivation(t *testing.T) {
@@ -38,5 +39,80 @@ func TestSplitSessionActivation(t *testing.T) {
 	case <-session.done:
 	default:
 		t.Fatal("session close did not signal completion")
+	}
+}
+
+
+type blockingReadCloser struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (r *blockingReadCloser) Read([]byte) (int, error) { return 0, io.EOF }
+func (r *blockingReadCloser) Close() error {
+	close(r.entered)
+	<-r.release
+	return nil
+}
+
+func TestSplitSessionRejectsAttachmentsAfterClose(t *testing.T) {
+	session := &splitSession{ready: make(chan struct{}), done: make(chan struct{})}
+	session.close()
+
+	if session.setUpstream(io.NopCloser(strings.NewReader("late"))) {
+		t.Fatal("closed session accepted an upstream")
+	}
+	if session.setDownstream(context.Background(), httptest.NewRecorder(), nil, nil) {
+		t.Fatal("closed session accepted a downstream")
+	}
+	session.activateDownstream()
+
+	select {
+	case <-session.ready:
+		t.Fatal("closed session was marked ready")
+	default:
+	}
+}
+
+func TestSplitSessionCloseDoesNotHoldMutexWhileClosingUpstream(t *testing.T) {
+	session := &splitSession{ready: make(chan struct{}), done: make(chan struct{})}
+	upstream := &blockingReadCloser{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	if !session.setUpstream(upstream) {
+		t.Fatal("failed to attach upstream")
+	}
+
+	closed := make(chan struct{})
+	go func() {
+		session.close()
+		close(closed)
+	}()
+
+	select {
+	case <-upstream.entered:
+	case <-time.After(time.Second):
+		t.Fatal("upstream Close was not called")
+	}
+
+	lockAcquired := make(chan struct{})
+	go func() {
+		session.mu.Lock()
+		session.mu.Unlock()
+		close(lockAcquired)
+	}()
+	select {
+	case <-lockAcquired:
+	case <-time.After(time.Second):
+		close(upstream.release)
+		t.Fatal("session mutex remained locked while upstream was closing")
+	}
+
+	close(upstream.release)
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("session close did not finish")
 	}
 }
