@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -80,6 +82,11 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 	if err != nil { return nil, E.Cause(err, "parse XHTTP request path") }
 	baseURL.Path = strings.TrimSuffix(baseURL.Path, "/") + "/" + sessionID
 	path := baseURL.RequestURI()
+	if c.mode == "packet-up" {
+		downlink, err := c.openStream(ctx, http.MethodGet, path)
+		if err != nil { return nil, err }
+		return &packetClientConn{client: c.client, host: c.host, sessionPath: path, header: c.header, downlink: downlink}, nil
+	}
 	uplink, err := c.openStream(ctx, http.MethodPost, path)
 	if err != nil { return nil, err }
 	downlink, err := c.openStream(ctx, http.MethodGet, path)
@@ -96,7 +103,7 @@ func (c *Client) open(ctx context.Context, method, path string) (net.Conn, error
 	return stream, nil
 }
 
-func (c *Client) openStream(ctx context.Context, method, path string) (*http2client.StreamConn, error) {
+func (c *Client) openRawStream(ctx context.Context, method, path string) (*http2client.StreamConn, error) {
 	deadline := deadlineOrDefault(ctx)
 	stream, fallback, err := c.client.Open(ctx, http2client.Request{
 		Method: method,
@@ -111,6 +118,12 @@ func (c *Client) openStream(ctx context.Context, method, path string) (*http2cli
 		_ = fallback.Close()
 		return nil, E.New("XHTTP requires negotiated HTTP/2")
 	}
+	return stream, nil
+}
+
+func (c *Client) openStream(ctx context.Context, method, path string) (*http2client.StreamConn, error) {
+	stream, err := c.openRawStream(ctx, method, path)
+	if err != nil { return nil, err }
 	if err = stream.WaitResponse(ctx); err != nil {
 		_ = stream.Close()
 		return nil, err
@@ -151,3 +164,85 @@ func (c *splitClientConn) SetDeadline(t time.Time) error {
 }
 func (c *splitClientConn) SetReadDeadline(t time.Time) error { return c.downlink.SetReadDeadline(t) }
 func (c *splitClientConn) SetWriteDeadline(t time.Time) error { return c.uplink.SetWriteDeadline(t) }
+
+const maxClientPacketPayload = 64 << 10
+
+type packetClientConn struct {
+	client *http2client.Client
+	host string
+	sessionPath string
+	header http2client.Header
+	downlink *http2client.StreamConn
+	writeMu sync.Mutex
+	sequence uint64
+	writeDeadline time.Time
+	closed bool
+	writeClosed bool
+}
+
+func (c *packetClientConn) Read(p []byte) (int, error) { return c.downlink.Read(p) }
+
+func (c *packetClientConn) Write(p []byte) (int, error) {
+	if len(p) == 0 { return 0, nil }
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if c.closed || c.writeClosed { return 0, net.ErrClosed }
+	written := 0
+	for written < len(p) {
+		end := min(written+maxClientPacketPayload, len(p))
+		packetURL, err := url.ParseRequestURI(c.sessionPath)
+		if err != nil { return written, err }
+		packetURL.Path = strings.TrimSuffix(packetURL.Path, "/") + "/" + fmt.Sprint(c.sequence)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		if !c.writeDeadline.IsZero() {
+			cancel()
+			ctx, cancel = context.WithDeadline(context.Background(), c.writeDeadline)
+		}
+		stream, fallback, err := c.client.Open(ctx, http2client.Request{
+			Method: http.MethodPost,
+			Authority: c.host,
+			Scheme: "https",
+			Path: packetURL.RequestURI(),
+			Header: c.header,
+			ResponseDeadline: deadlineOrDefault(ctx),
+		})
+		if err == nil && fallback != nil {
+			_ = fallback.Close()
+			err = E.New("XHTTP packet-up requires negotiated HTTP/2")
+		}
+		if err == nil {
+			_, err = stream.Write(p[written:end])
+			if err == nil { err = stream.CloseWrite() }
+			if err == nil { err = stream.WaitResponse(ctx) }
+			_ = stream.Close()
+		}
+		cancel()
+		if err != nil { return written, err }
+		written = end
+		c.sequence++
+	}
+	return written, nil
+}
+
+func (c *packetClientConn) Close() error {
+	c.writeMu.Lock()
+	c.closed = true
+	c.writeMu.Unlock()
+	return c.downlink.Close()
+}
+func (c *packetClientConn) CloseWrite() error {
+	c.writeMu.Lock()
+	c.writeClosed = true
+	c.writeMu.Unlock()
+	return nil
+}
+func (c *packetClientConn) LocalAddr() net.Addr { return M.Socksaddr{} }
+func (c *packetClientConn) RemoteAddr() net.Addr { return M.Socksaddr{} }
+func (c *packetClientConn) SetDeadline(t time.Time) error { return c.downlink.SetDeadline(t) }
+func (c *packetClientConn) SetReadDeadline(t time.Time) error { return c.downlink.SetReadDeadline(t) }
+func (c *packetClientConn) SetWriteDeadline(t time.Time) error {
+	c.writeMu.Lock()
+	c.writeDeadline = t
+	c.writeMu.Unlock()
+	return nil
+}
