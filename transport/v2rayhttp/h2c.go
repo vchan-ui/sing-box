@@ -2,7 +2,6 @@ package v2rayhttp
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
