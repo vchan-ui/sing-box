@@ -220,7 +220,9 @@ func (s *Server) sessionFor(id string) *splitSession {
 	if session := s.sessions[id]; session != nil { return session }
 	session := &splitSession{ready: make(chan struct{}), done: make(chan struct{})}
 	if s.mode == "packet-up" { session.packets = newPacketReader(64) }
-	s.sessions[id] = session
+	// Install the expiry timer before publishing the session in the map.
+	// Otherwise another request can attach immediately after the map insert
+	// and signalReady can read session.timer while this goroutine is writing it.
 	session.timer = time.AfterFunc(30*time.Second, func() {
 		session.mu.Lock()
 		select {
@@ -234,6 +236,7 @@ func (s *Server) sessionFor(id string) *splitSession {
 		session.close()
 		s.removeSession(id, session)
 	})
+	s.sessions[id] = session
 	return session
 }
 
