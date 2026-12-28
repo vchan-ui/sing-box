@@ -62,15 +62,31 @@ func (ss *splitSession) close() {
 	ss.closeOnce.Do(func() {
 		close(ss.done)
 		ss.mu.Lock()
-		if ss.upstream != nil { _ = ss.upstream.Close() }
-		if ss.packets != nil { _ = ss.packets.Close() }
+		upstream := ss.upstream
+		packets := ss.packets
+		ss.upstream = nil
 		ss.mu.Unlock()
+
+		// Closing an HTTP request body can block while the HTTP/2 stream is
+		// being torn down. Never hold the session mutex across that operation:
+		// request cancellation and connection cleanup may need the same lock.
+		if upstream != nil {
+			_ = upstream.Close()
+		}
+		if packets != nil {
+			_ = packets.Close()
+		}
 	})
 }
 
 func (ss *splitSession) setUpstream(body io.ReadCloser) bool {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
+	select {
+	case <-ss.done:
+		return false
+	default:
+	}
 	if ss.upstream != nil { return false }
 	ss.upstream = body
 	ss.signalReady()
@@ -80,6 +96,11 @@ func (ss *splitSession) setUpstream(body io.ReadCloser) bool {
 func (ss *splitSession) setDownstream(ctx context.Context, writer http.ResponseWriter, remote, local net.Addr) bool {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
+	select {
+	case <-ss.done:
+		return false
+	default:
+	}
 	if ss.downstream != nil { return false }
 	ss.downstream = writer
 	ss.flusher = http.NewResponseController(writer)
@@ -91,9 +112,14 @@ func (ss *splitSession) setDownstream(ctx context.Context, writer http.ResponseW
 
 func (ss *splitSession) activateDownstream() {
 	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	select {
+	case <-ss.done:
+		return
+	default:
+	}
 	ss.downstreamActive = true
 	ss.signalReady()
-	ss.mu.Unlock()
 }
 
 func (ss *splitSession) signalReady() {
