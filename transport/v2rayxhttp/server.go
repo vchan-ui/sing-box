@@ -4,8 +4,8 @@ import (
 	"context"
 	"io"
 	"net"
-	"strconv"
 	"net/http"
+	"strconv"
 	"net/url"
 	"os"
 	"slices"
@@ -56,6 +56,8 @@ type splitSession struct {
 	readyOnce sync.Once
 	closeOnce sync.Once
 	startOnce sync.Once
+	timer *time.Timer
+	expired bool
 }
 
 func (ss *splitSession) close() {
@@ -65,6 +67,7 @@ func (ss *splitSession) close() {
 		upstream := ss.upstream
 		packets := ss.packets
 		ss.upstream = nil
+		if ss.timer != nil { ss.timer.Stop(); ss.timer = nil }
 		ss.mu.Unlock()
 
 		// Closing an HTTP request body can block while the HTTP/2 stream is
@@ -87,6 +90,7 @@ func (ss *splitSession) setUpstream(body io.ReadCloser) bool {
 		return false
 	default:
 	}
+	if ss.expired { return false }
 	if ss.upstream != nil { return false }
 	ss.upstream = body
 	ss.signalReady()
@@ -101,6 +105,7 @@ func (ss *splitSession) setDownstream(ctx context.Context, writer http.ResponseW
 		return false
 	default:
 	}
+	if ss.expired { return false }
 	if ss.downstream != nil { return false }
 	ss.downstream = writer
 	ss.flusher = http.NewResponseController(writer)
@@ -118,6 +123,7 @@ func (ss *splitSession) activateDownstream() {
 		return
 	default:
 	}
+	if ss.expired { return }
 	ss.downstreamActive = true
 	ss.signalReady()
 }
@@ -125,6 +131,7 @@ func (ss *splitSession) activateDownstream() {
 func (ss *splitSession) signalReady() {
 	if (ss.upstream != nil || ss.packets != nil) && ss.downstream != nil && ss.downstreamActive {
 		ss.readyOnce.Do(func() { close(ss.ready) })
+		if ss.timer != nil { ss.timer.Stop(); ss.timer = nil }
 	}
 }
 
@@ -214,14 +221,18 @@ func (s *Server) sessionFor(id string) *splitSession {
 	session := &splitSession{ready: make(chan struct{}), done: make(chan struct{})}
 	if s.mode == "packet-up" { session.packets = newPacketReader(64) }
 	s.sessions[id] = session
-	time.AfterFunc(30*time.Second, func() {
+	session.timer = time.AfterFunc(30*time.Second, func() {
+		session.mu.Lock()
 		select {
 		case <-session.ready:
+			session.mu.Unlock()
 			return
 		default:
-			session.close()
-			s.removeSession(id, session)
 		}
+		session.expired = true
+		session.mu.Unlock()
+		session.close()
+		s.removeSession(id, session)
 	})
 	return session
 }
@@ -255,7 +266,7 @@ func (s *Server) parseSessionPath(requestPath string) (string, []string, bool) {
 func (s *Server) servePacketUp(w http.ResponseWriter, r *http.Request) {
 	sessionID, suffix, ok := s.parseSessionPath(r.URL.Path)
 	if !ok { http.NotFound(w, r); return }
-	session := s.sessionFor(sessionID)
+	if len(sessionID) > 128 { http.NotFound(w, r); return }
 
 	switch r.Method {
 	case http.MethodPost:
@@ -277,6 +288,7 @@ func (s *Server) servePacketUp(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "packet payload too large", http.StatusRequestEntityTooLarge)
 			return
 		}
+		session := s.sessionFor(sessionID)
 		if err = session.packets.Push(sequence, payload); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -288,6 +300,7 @@ func (s *Server) servePacketUp(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
+		session := s.sessionFor(sessionID)
 		if !session.setDownstream(r.Context(), w, badhttp.SourceAddress(r), localAddress(r)) {
 			w.WriteHeader(http.StatusConflict)
 			return
@@ -325,20 +338,26 @@ func (s *Server) servePacketUp(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) serveSplit(w http.ResponseWriter, r *http.Request) {
+func (s *Server) parseSplitSessionPath(requestPath string) (string, bool) {
 	base := strings.TrimSuffix(s.path, "/")
-	var sessionID string
+	var suffix string
 	if base == "" {
-		sessionID = strings.TrimPrefix(r.URL.Path, "/")
+		if !strings.HasPrefix(requestPath, "/") { return "", false }
+		suffix = strings.TrimPrefix(requestPath, "/")
 	} else {
-		suffix := strings.TrimPrefix(r.URL.Path, base)
-		if !strings.HasPrefix(suffix, "/") {
-			http.NotFound(w, r)
-			return
-		}
-		sessionID = strings.TrimPrefix(suffix, "/")
+		prefix := base + "/"
+		if !strings.HasPrefix(requestPath, prefix) { return "", false }
+		suffix = strings.TrimPrefix(requestPath, prefix)
 	}
-	if sessionID == "" || strings.Contains(sessionID, "/") || len(sessionID) > 128 {
+	if suffix == "" || strings.Contains(suffix, "/") || len(suffix) > 128 {
+		return "", false
+	}
+	return suffix, true
+}
+
+func (s *Server) serveSplit(w http.ResponseWriter, r *http.Request) {
+	sessionID, ok := s.parseSplitSessionPath(r.URL.Path)
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
