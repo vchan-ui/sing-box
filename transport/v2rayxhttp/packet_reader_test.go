@@ -23,6 +23,16 @@ func TestPacketReaderRejectsDuplicateAndOldSequence(t *testing.T) {
 	if err := reader.Push(0, []byte("late")); err == nil { t.Fatal("old sequence accepted") }
 }
 
+func TestPacketReaderRejectsFarFutureSequence(t *testing.T) {
+	reader := newPacketReader(4)
+	if err := reader.Push(4, []byte("future")); err == nil {
+		t.Fatal("far-future sequence accepted")
+	}
+	if err := reader.Push(0, []byte("first")); err != nil {
+		t.Fatalf("valid sequence rejected: %v", err)
+	}
+}
+
 func TestPacketReaderCloseUnblocksRead(t *testing.T) {
 	reader := newPacketReader(4)
 	if err := reader.Close(); err != nil { t.Fatal(err) }
