@@ -93,6 +93,9 @@ func (ss *splitSession) signalReady() {
 }
 
 func NewServer(ctx context.Context, logger logger.ContextLogger, options option.V2RayXHTTPOptions, tlsConfig tls.ServerConfig, handler adapter.V2RayServerTransportHandler) (*Server, error) {
+	if err := validateMode(options.Mode); err != nil {
+		return nil, err
+	}
 	if tlsConfig == nil {
 		return nil, E.New("XHTTP currently requires TLS; h2c will be added separately")
 	}
