@@ -26,7 +26,7 @@ The shared V2Ray transport option and factory currently enumerate:
 
 - `http`
 - `h2` (TLS required)
-- `xhttp` (explicitly validated stream-one mode over HTTP/2 + TLS; other modes fail fast)
+- `xhttp` (stream-one and stream-up modes over HTTP/2 + TLS; other modes fail fast)
 - `ws`
 - `grpc`
 - `httpupgrade`
@@ -42,7 +42,7 @@ VMess, VLESS and Trojan call this factory from their inbound constructors. TLS i
 | gRPC / gRPC+TLS | Shared gRPC transport is wired for VMess/VLESS/Trojan |
 | H2 / H2+TLS | Explicit `type: h2` mode added for VMess/VLESS/Trojan; requires TLS and reuses the existing HTTP/2-capable V2Ray HTTP transport. Client/server ALPN interoperability still needs runtime tests |
 | H2C | Not explicitly represented as a separate transport mode; requires implementation and interoperability tests |
-| XHTTP / SplitHTTP | Initial `type: xhttp` client/server transport is wired for a single bidirectional stream (stream-one) over HTTP/2 + TLS. Xray clients must select `mode: stream-one` for this initial implementation. Advanced SplitHTTP modes (stream-up/down session pairing and packet-up sequencing), H2C and HTTP/3 are not implemented. Unsupported `mode` values are rejected rather than silently treated as stream-one; do not claim full Xray XHTTP parity yet |
+| XHTTP / SplitHTTP | Initial `type: xhttp` client/server transport supports `mode: stream-one` and paired `mode: stream-up` over HTTP/2 + TLS. Stream-up uses a POST request body for uplink and a GET response stream for downlink, paired by a generated session ID in the path. Xray-compatible packet-up sequencing, configurable session/sequence placement, upload chunking/padding, H2C and HTTP/3 remain unimplemented; do not claim full Xray XHTTP parity yet |
 | Hysteria2 / TUIC | Native QUIC protocol inbounds; do not route through the V2Ray transport factory |
 | AnyTLS WS / HTTPUpgrade / H2 / gRPC / XHTTP | Not wired in the current AnyTLS inbound; must be implemented in AnyTLS's own transport integration, not assumed from VMess/VLESS/Trojan support |
 
