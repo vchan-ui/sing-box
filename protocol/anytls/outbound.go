@@ -36,6 +36,7 @@ type Outbound struct {
 	dialer        tls.Dialer
 	server        M.Socksaddr
 	tlsConfig     tls.Config
+	transport     adapter.V2RayClientTransport
 	clientOptions anytls.ClientOptions
 	client        *anytls.Client
 	transport     adapter.V2RayClientTransport
@@ -108,6 +109,9 @@ func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	}
 	h.client = client
 	scope.Add(client.Close)
+	if h.transport != nil {
+		scope.Add(h.transport.Close)
+	}
 	if h.transport != nil { scope.Add(h.transport.Close) }
 	h.uotClient = &uot.Client{
 		Dialer:  anytlsDialer(client.DialContext),
