@@ -141,6 +141,12 @@ func (h *Outbound) MultiplexEnabled() bool {
 }
 
 func (h *Outbound) InterfaceUpdated(ctx context.Context) {
+	// Drop pooled transport connections as well as AnyTLS sessions. In
+	// particular, HTTP/2 and XHTTP transports may otherwise keep dialing over
+	// sockets bound to the previous network interface.
+	if h.transport != nil {
+		h.transport.Close()
+	}
 	h.client.Reset()
 }
 
