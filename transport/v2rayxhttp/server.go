@@ -48,6 +48,7 @@ type splitSession struct {
 	remoteAddr net.Addr
 	localAddr net.Addr
 	getContext context.Context
+	downstreamActive bool
 	ready chan struct{}
 	done chan struct{}
 	readyOnce sync.Once
@@ -87,12 +88,13 @@ func (ss *splitSession) setDownstream(ctx context.Context, writer http.ResponseW
 
 func (ss *splitSession) activateDownstream() {
 	ss.mu.Lock()
+	ss.downstreamActive = true
 	ss.signalReady()
 	ss.mu.Unlock()
 }
 
 func (ss *splitSession) signalReady() {
-	if ss.upstream != nil && ss.downstream != nil {
+	if ss.upstream != nil && ss.downstream != nil && ss.downstreamActive {
 		ss.readyOnce.Do(func() { close(ss.ready) })
 	}
 }
