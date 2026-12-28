@@ -87,3 +87,20 @@ func TestV2RayXHTTPPacketUpOptions(t *testing.T) {
 		t.Fatalf("unexpected XHTTP packet-up round-trip: %#v", decoded.XHTTPOptions)
 	}
 }
+
+func TestV2RayH2CTransportOptions(t *testing.T) {
+	var options V2RayTransportOptions
+	if err := json.Unmarshal([]byte(`{"type":"h2c","path":"/cleartext","method":"POST"}`), &options); err != nil {
+		t.Fatal(err)
+	}
+	if options.Type != "h2c" || options.HTTPOptions.Path != "/cleartext" || options.HTTPOptions.Method != "POST" {
+		t.Fatalf("unexpected H2C options: %#v", options)
+	}
+	encoded, err := json.Marshal(options)
+	if err != nil { t.Fatal(err) }
+	var decoded V2RayTransportOptions
+	if err = json.Unmarshal(encoded, &decoded); err != nil { t.Fatal(err) }
+	if decoded.Type != "h2c" || decoded.HTTPOptions.Method != "POST" {
+		t.Fatalf("unexpected H2C round-trip: %#v", decoded)
+	}
+}
