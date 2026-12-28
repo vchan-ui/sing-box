@@ -28,6 +28,11 @@ func NewServerTransport(ctx context.Context, logger logger.ContextLogger, option
 	switch options.Type {
 	case C.V2RayTransportTypeHTTP:
 		return v2rayhttp.NewServer(ctx, logger, options.HTTPOptions, tlsConfig, handler)
+	case C.V2RayTransportTypeHTTP2:
+		if tlsConfig == nil {
+			return nil, C.ErrTLSRequired
+		}
+		return v2rayhttp.NewServer(ctx, logger, options.HTTPOptions, tlsConfig, handler)
 	case C.V2RayTransportTypeWebsocket:
 		return v2raywebsocket.NewServer(ctx, logger, options.WebsocketOptions, tlsConfig, handler)
 	case C.V2RayTransportTypeQUIC:
@@ -50,6 +55,11 @@ func NewClientTransport(ctx context.Context, dialer N.Dialer, serverAddr M.Socks
 	}
 	switch options.Type {
 	case C.V2RayTransportTypeHTTP:
+		return v2rayhttp.NewClient(ctx, dialer, serverAddr, options.HTTPOptions, tlsConfig)
+	case C.V2RayTransportTypeHTTP2:
+		if tlsConfig == nil {
+			return nil, C.ErrTLSRequired
+		}
 		return v2rayhttp.NewClient(ctx, dialer, serverAddr, options.HTTPOptions, tlsConfig)
 	case C.V2RayTransportTypeGRPC:
 		return NewGRPCClient(ctx, dialer, serverAddr, options.GRPCOptions, tlsConfig)
