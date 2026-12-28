@@ -156,6 +156,12 @@ func (h *Outbound) SetKeepIdleConnections(keep bool) {
 
 func (h *Outbound) CloseIdleConnections() {
 	h.client.CloseIdleConnections()
+	// HTTP/2-based transports maintain a separate connection pool underneath
+	// AnyTLS. Close its idle connections as well so the outbound's idle
+	// connection cleanup reaches both layers.
+	if transport, ok := h.transport.(interface{ CloseIdleConnections() }); ok {
+		transport.CloseIdleConnections()
+	}
 }
 
 func (h *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
