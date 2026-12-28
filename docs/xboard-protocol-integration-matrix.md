@@ -25,6 +25,8 @@ This document distinguishes **implemented inbound protocol handlers** from **tra
 The shared V2Ray transport option and factory currently enumerate:
 
 - `http`
+- `h2` (TLS required)
+- `xhttp` (initial stream-one mode over HTTP/2 + TLS)
 - `ws`
 - `grpc`
 - `httpupgrade`
@@ -40,7 +42,7 @@ VMess, VLESS and Trojan call this factory from their inbound constructors. TLS i
 | gRPC / gRPC+TLS | Shared gRPC transport is wired for VMess/VLESS/Trojan |
 | H2 / H2+TLS | Explicit `type: h2` mode added for VMess/VLESS/Trojan; requires TLS and reuses the existing HTTP/2-capable V2Ray HTTP transport. Client/server ALPN interoperability still needs runtime tests |
 | H2C | Not explicitly represented as a separate transport mode; requires implementation and interoperability tests |
-| XHTTP / SplitHTTP | Not present in the current V2Ray transport option/factory; requires a real transport implementation |
+| XHTTP / SplitHTTP | Initial `type: xhttp` client/server transport is wired for a single bidirectional stream (stream-one) over HTTP/2 + TLS. Advanced SplitHTTP modes (stream-up/down session pairing, packet-up sequencing, H2C and HTTP/3) are not implemented; do not claim full Xray XHTTP parity yet |
 | Hysteria2 / TUIC | Native QUIC protocol inbounds; do not route through the V2Ray transport factory |
 | AnyTLS WS / HTTPUpgrade / H2 / gRPC / XHTTP | Not wired in the current AnyTLS inbound; must be implemented in AnyTLS's own transport integration, not assumed from VMess/VLESS/Trojan support |
 
@@ -49,14 +51,14 @@ VMess, VLESS and Trojan call this factory from their inbound constructors. TLS i
 1. Keep protocol authentication and transport framing separate. A VMess user, VLESS UUID/flow, or Trojan password is authenticated by its protocol service after the transport has delivered a byte stream.
 2. Keep TLS as an independent layer/configuration. `ws+tls`, for example, means WebSocket transport with TLS enabled; it is not a new protocol.
 3. Keep UDP-native protocols on their native paths. Hysteria2 and TUIC are QUIC-based; Shadowsocks and SOCKS also have packet paths that must not be lost when adding TCP wrappers.
-4. Do not advertise XHTTP, H2C, SSR, Naive, or Mieru until their server-side implementation and interoperability tests exist.
+4. Do not advertise full XHTTP/SplitHTTP parity or H2C until their complete modes and interoperability tests exist. SSR, Naive and Mieru remain out of the current implementation scope.
 5. Xboard adapter mapping must preserve the panel's protocol-specific fields and user identity. Runtime policy (speed/device/IP limits and online-IP reporting) must be applied after protocol authentication, with both stream and packet paths accounted for.
 
 ## 4. Suggested implementation order
 
 1. Establish a shared normalized transport model and compatibility mapping for TCP/TLS, WS, HTTPUpgrade, H2/H2C and gRPC. The explicit TLS-only `h2` alias is now wired to the existing HTTP/2-capable transport.
-2. Add and test XHTTP/SplitHTTP as a real server transport, then wire it into VMess, VLESS and Trojan. This remains unimplemented.
-3. Add H2C/H2 interoperability tests and document exact TLS/ALPN requirements.
+2. Expand XHTTP from the initial stream-one implementation to Xray-compatible stream-up/down and packet-up modes, then run cross-core interoperability tests.
+3. Add H2C client/server support and interoperability tests; keep it separate from TLS-only H2.
 4. Extend AnyTLS transport handling independently and verify UDP/UoT behavior.
 5. Add remaining protocol families only when the selected core has genuine inbound implementations (SSR, Naive, Mieru are not supplied by the current modules).
 6. Run protocol-by-protocol client interoperability tests before updating README support badges or release claims.
