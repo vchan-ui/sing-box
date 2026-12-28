@@ -26,7 +26,7 @@ The shared V2Ray transport option and factory currently enumerate:
 
 - `http`
 - `h2` (TLS required)
-- `xhttp` (stream-one and stream-up modes over HTTP/2 + TLS; other modes fail fast)
+- `xhttp` (stream-one, stream-up and packet-up modes over HTTP/2 + TLS; other modes fail fast)
 - `ws`
 - `grpc`
 - `httpupgrade`
@@ -42,7 +42,7 @@ VMess, VLESS and Trojan call this factory from their inbound constructors. TLS i
 | gRPC / gRPC+TLS | Shared gRPC transport is wired for VMess/VLESS/Trojan |
 | H2 / H2+TLS | Explicit `type: h2` mode added for VMess/VLESS/Trojan; requires TLS and reuses the existing HTTP/2-capable V2Ray HTTP transport. Client/server ALPN interoperability still needs runtime tests |
 | H2C | Not explicitly represented as a separate transport mode; requires implementation and interoperability tests |
-| XHTTP / SplitHTTP | Initial `type: xhttp` client/server transport supports `mode: stream-one` and paired `mode: stream-up` over HTTP/2 + TLS. Stream-up uses a POST request body for uplink and a GET response stream for downlink, paired by a generated session ID in the path. Xray-compatible packet-up sequencing, configurable session/sequence placement, upload chunking/padding, H2C and HTTP/3 remain unimplemented; do not claim full Xray XHTTP parity yet |
+| XHTTP / SplitHTTP | Initial `type: xhttp` client/server transport supports `mode: stream-one`, paired `mode: stream-up`, and sequenced `mode: packet-up` over HTTP/2 + TLS. Stream-up pairs a POST request body with a GET response stream using a generated path session ID. Packet-up sends bounded POST payloads with monotonically increasing sequence numbers and reorders them server-side. Xray's configurable session/sequence placement, adaptive chunk sizing, padding/obfuscation, H2C and HTTP/3 remain unimplemented; do not claim full Xray XHTTP parity yet |
 | Hysteria2 / TUIC | Native QUIC protocol inbounds; do not route through the V2Ray transport factory |
 | AnyTLS WS / HTTPUpgrade / H2 / gRPC / XHTTP | Not wired in the current AnyTLS inbound; must be implemented in AnyTLS's own transport integration, not assumed from VMess/VLESS/Trojan support |
 
@@ -57,7 +57,7 @@ VMess, VLESS and Trojan call this factory from their inbound constructors. TLS i
 ## 4. Suggested implementation order
 
 1. Establish a shared normalized transport model and compatibility mapping for TCP/TLS, WS, HTTPUpgrade, H2/H2C and gRPC. The explicit TLS-only `h2` alias is now wired to the existing HTTP/2-capable transport.
-2. Complete XHTTP packet-up sequencing, configurable session/sequence placement, chunking/padding, and run cross-core interoperability tests for stream-one and stream-up/down.
+2. Complete XHTTP configurable session/sequence placement, adaptive chunk sizing and padding/obfuscation; then run cross-core interoperability tests for stream-one, stream-up and packet-up.
 3. Add H2C client/server support and interoperability tests; keep it separate from TLS-only H2.
 4. Extend AnyTLS transport handling independently and verify UDP/UoT behavior.
 5. Add remaining protocol families only when the selected core has genuine inbound implementations (SSR, Naive, Mieru are not supplied by the current modules).
