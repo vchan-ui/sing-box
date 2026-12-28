@@ -3,6 +3,7 @@ package v2rayxhttp
 import (
 	"context"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -186,5 +187,24 @@ func TestPacketUpRejectsMalformedRoutesWithoutCreatingSessions(t *testing.T) {
 			t.Errorf("malformed request %s %s created a session", test.method, test.path)
 			server.sessions = make(map[string]*splitSession)
 		}
+	}
+}
+
+func TestServerCloseCleansActiveSessions(t *testing.T) {
+	session := &splitSession{ready: make(chan struct{}), done: make(chan struct{}), packets: newPacketReader(4)}
+	server := &Server{
+		httpServer: &http.Server{},
+		sessions: map[string]*splitSession{"active": session},
+	}
+	if err := server.Close(); err != nil {
+		t.Fatalf("server close failed: %v", err)
+	}
+	select {
+	case <-session.done:
+	default:
+		t.Fatal("server close did not close active session")
+	}
+	if len(server.sessions) != 0 {
+		t.Fatalf("server retained %d sessions after close", len(server.sessions))
 	}
 }
