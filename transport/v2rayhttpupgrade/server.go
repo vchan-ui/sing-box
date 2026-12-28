@@ -141,9 +141,8 @@ func (s *Server) Network() []string {
 
 func (s *Server) Serve(listener net.Listener) error {
 	if s.tlsConfig != nil {
-		if len(s.tlsConfig.NextProtos()) == 0 {
-			s.tlsConfig.SetNextProtos([]string{"http/1.1"})
-		}
+		// HTTPUpgrade requires an HTTP/1.1 connection; do not advertise h2.
+		s.tlsConfig.SetNextProtos([]string{"http/1.1"})
 		listener = aTLS.NewListener(listener, s.tlsConfig)
 	}
 	return s.httpServer.Serve(listener)
