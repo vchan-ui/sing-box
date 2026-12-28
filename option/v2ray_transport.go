@@ -12,7 +12,7 @@ import (
 )
 
 type _V2RayTransportOptions struct {
-	Type               string                  `json:"type" enum:"http,h2,xhttp,ws,quic,grpc,httpupgrade"`
+	Type               string                  `json:"type" enum:"http,h2,h2c,xhttp,ws,quic,grpc,httpupgrade"`
 	HTTPOptions        V2RayHTTPOptions        `json:"-"`
 	WebsocketOptions   V2RayWebsocketOptions   `json:"-"`
 	QUICOptions        V2RayQUICOptions        `json:"-"`
@@ -26,7 +26,7 @@ type V2RayTransportOptions _V2RayTransportOptions
 func (o V2RayTransportOptions) MarshalJSON() ([]byte, error) {
 	var v any
 	switch o.Type {
-	case C.V2RayTransportTypeHTTP, C.V2RayTransportTypeHTTP2:
+	case C.V2RayTransportTypeHTTP, C.V2RayTransportTypeHTTP2, C.V2RayTransportTypeH2C:
 		v = o.HTTPOptions
 	case C.V2RayTransportTypeXHTTP:
 		v = o.XHTTPOptions
@@ -53,7 +53,7 @@ func (o *V2RayTransportOptions) UnmarshalJSON(bytes []byte) error {
 	}
 	var v any
 	switch o.Type {
-	case C.V2RayTransportTypeHTTP, C.V2RayTransportTypeHTTP2:
+	case C.V2RayTransportTypeHTTP, C.V2RayTransportTypeHTTP2, C.V2RayTransportTypeH2C:
 		v = &o.HTTPOptions
 	case C.V2RayTransportTypeXHTTP:
 		v = &o.XHTTPOptions
@@ -80,6 +80,7 @@ func (o V2RayTransportOptions) DescribeSchema(builder schema.Builder) (*schema.N
 		return schema.DiscriminatedUnion(builder, "type", true, []schema.UnionVariant{
 			{Value: C.V2RayTransportTypeHTTP, StructType: reflect.TypeFor[V2RayHTTPOptions]()},
 			{Value: C.V2RayTransportTypeHTTP2, StructType: reflect.TypeFor[V2RayHTTPOptions]()},
+			{Value: C.V2RayTransportTypeH2C, StructType: reflect.TypeFor[V2RayHTTPOptions]()},
 			{Value: C.V2RayTransportTypeXHTTP, StructType: reflect.TypeFor[V2RayXHTTPOptions]()},
 			{Value: C.V2RayTransportTypeWebsocket, StructType: reflect.TypeFor[V2RayWebsocketOptions]()},
 			{Value: C.V2RayTransportTypeQUIC, StructType: reflect.TypeFor[V2RayQUICOptions]()},
