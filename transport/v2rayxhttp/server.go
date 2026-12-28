@@ -111,7 +111,7 @@ func NewServer(ctx context.Context, logger logger.ContextLogger, options option.
 	}
 	mode := options.Mode
 	if mode == "" { mode = "stream-one" }
-	if mode != "stream-one" && mode != "stream-up" {
+	if mode != "stream-one" && mode != "stream-up" && mode != "packet-up" {
 		return nil, E.New("unsupported XHTTP mode: ", mode)
 	}
 	path := options.Path
