@@ -265,22 +265,32 @@ func (b *bucket) wait(bytes int, done <-chan struct{}) error {
 			return nil
 		}
 		now := time.Now()
-		b.tokens += now.Sub(b.last).Seconds() * b.rate
-		if b.tokens > b.rate {
-			b.tokens = b.rate
+		if elapsed := now.Sub(b.last); elapsed > 0 {
+			b.tokens += elapsed.Seconds() * b.rate
+			if b.tokens > b.rate {
+				b.tokens = b.rate
+			}
+			b.last = now
 		}
-		b.last = now
 		needed := float64(bytes)
 		if b.tokens >= needed {
 			b.tokens -= needed
 			b.mu.Unlock()
 			return nil
 		}
-		wait := (needed - b.tokens) / b.rate
+		deficit := needed - b.tokens
 		b.tokens = 0
+		start := now
+		if b.last.After(start) {
+			start = b.last
+		}
+		deadline := start.Add(time.Duration(deficit / b.rate * float64(time.Second)))
+		// Reserve this future capacity so concurrent connections share one
+		// per-user rate limit instead of waking at the same time.
+		b.last = deadline
 		b.mu.Unlock()
 
-		timer := time.NewTimer(time.Duration(wait * float64(time.Second)))
+		timer := time.NewTimer(time.Until(deadline))
 		select {
 		case <-timer.C:
 		case <-done:
