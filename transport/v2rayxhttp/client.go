@@ -41,7 +41,7 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 	if options.Mode == "" {
 		options.Mode = "stream-one"
 	}
-	if options.Mode != "stream-one" && options.Mode != "stream-up" {
+	if options.Mode != "stream-one" && options.Mode != "stream-up" && options.Mode != "packet-up" {
 		return nil, E.New("unsupported XHTTP mode: ", options.Mode)
 	}
 	if !contains(tlsConfig.NextProtos(), "h2") {
