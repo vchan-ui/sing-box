@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	)
+)
 
 type serverConn struct {
 	reader io.ReadCloser
@@ -31,7 +31,7 @@ func (c *serverConn) Close() error {
 }
 func (c *serverConn) LocalAddr() net.Addr {
 	if addr, ok := c.request.Context().Value(http.LocalAddrContextKey).(net.Addr); ok { return addr }
-	return M.Socksaddr{}
+	return &net.TCPAddr{}
 }
 func (c *serverConn) RemoteAddr() net.Addr {
 	host, port, err := net.SplitHostPort(c.request.RemoteAddr)
