@@ -33,9 +33,9 @@ type Client struct {
 
 func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, options option.V2RayWebsocketOptions, tlsConfig tls.Config) (adapter.V2RayClientTransport, error) {
 	if tlsConfig != nil {
-		if len(tlsConfig.NextProtos()) == 0 {
-			tlsConfig.SetNextProtos([]string{"http/1.1"})
-		}
+		// WebSocket upgrade is an HTTP/1.1 protocol. Do not negotiate h2,
+		// even when the shared TLS configuration advertises it.
+		tlsConfig.SetNextProtos([]string{"http/1.1"})
 		dialer = tls.NewDialer(dialer, tlsConfig)
 	}
 	var requestURL url.URL
