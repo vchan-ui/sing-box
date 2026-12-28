@@ -49,6 +49,7 @@ func (c *splitServerConn) Read(p []byte) (int, error) {
 	c.session.mu.Lock()
 	reader := c.session.upstream
 	c.session.mu.Unlock()
+	if c.session.packets != nil { return c.session.packets.Read(p) }
 	if reader == nil { return 0, io.ErrClosedPipe }
 	return reader.Read(p)
 }
