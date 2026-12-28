@@ -8,8 +8,7 @@ import (
 	"sync"
 	"time"
 
-	M "github.com/sagernet/sing/common/metadata"
-)
+	)
 
 type serverConn struct {
 	reader io.ReadCloser
@@ -37,8 +36,8 @@ func (c *serverConn) LocalAddr() net.Addr {
 func (c *serverConn) RemoteAddr() net.Addr {
 	host, port, err := net.SplitHostPort(c.request.RemoteAddr)
 	if err != nil { return M.Socksaddr{} }
-	addr, err := M.ParseSocksaddrHostPort(host, port)
-	if err != nil { return M.Socksaddr{} }
+	addr, err := net.ResolveTCPAddr("tcp", net.JoinHostPort(host, port))
+	if err != nil { return nil }
 	return addr
 }
 func (c *serverConn) SetDeadline(time.Time) error { return os.ErrInvalid }
