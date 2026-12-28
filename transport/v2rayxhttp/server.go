@@ -215,9 +215,8 @@ func (s *Server) parseSessionPath(requestPath string) (string, []string, bool) {
 	if base == "" {
 		suffix = strings.TrimPrefix(requestPath, "/")
 	} else {
-		suffix = strings.TrimPrefix(requestPath, base)
-		if !strings.HasPrefix(suffix, "/") { return "", nil, false }
-		suffix = strings.TrimPrefix(suffix, "/")
+		if !strings.HasPrefix(requestPath, base+"/") { return "", nil, false }
+		suffix = strings.TrimPrefix(requestPath, base+"/")
 	}
 	parts := strings.Split(suffix, "/")
 	if len(parts) == 0 || parts[0] == "" { return "", nil, false }
