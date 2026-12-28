@@ -238,7 +238,10 @@ func (c *packetClientConn) CloseWrite() error {
 }
 func (c *packetClientConn) LocalAddr() net.Addr { return M.Socksaddr{} }
 func (c *packetClientConn) RemoteAddr() net.Addr { return M.Socksaddr{} }
-func (c *packetClientConn) SetDeadline(t time.Time) error { return c.downlink.SetDeadline(t) }
+func (c *packetClientConn) SetDeadline(t time.Time) error {
+	_ = c.SetWriteDeadline(t)
+	return c.downlink.SetDeadline(t)
+}
 func (c *packetClientConn) SetReadDeadline(t time.Time) error { return c.downlink.SetReadDeadline(t) }
 func (c *packetClientConn) SetWriteDeadline(t time.Time) error {
 	c.writeMu.Lock()
