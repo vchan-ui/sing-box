@@ -23,6 +23,7 @@ type Client struct {
 	client *http2client.Client
 	host string
 	path string
+	header http2client.Header
 }
 
 func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, options option.V2RayXHTTPOptions, tlsConfig tls.Config) (*Client, error) {
@@ -65,7 +66,7 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 		conn, err := tlsDialer.DialContext(ctx, N.NetworkTCP, serverAddr)
 		return conn, true, err
 	})
-	return &Client{client: client, host: host, path: requestURL.RequestURI()}, nil
+	return &Client{client: client, host: host, path: requestURL.RequestURI(), header: header}, nil
 }
 
 func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
@@ -74,7 +75,7 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 		Authority: c.host,
 		Scheme: "https",
 		Path: c.path,
-		Header: mustEmptyHeader(),
+		Header: c.header,
 		ResponseDeadline: deadlineOrDefault(ctx),
 	})
 	if err != nil {
@@ -92,11 +93,6 @@ func (c *Client) Close() error { return c.client.Close() }
 func contains(values []string, value string) bool {
 	for _, item := range values { if item == value { return true } }
 	return false
-}
-
-func mustEmptyHeader() http2client.Header {
-	header, _ := http2client.NewHeader(make(http.Header))
-	return header
 }
 
 func deadlineOrDefault(ctx context.Context) time.Time {
