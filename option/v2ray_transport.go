@@ -12,12 +12,13 @@ import (
 )
 
 type _V2RayTransportOptions struct {
-	Type               string                  `json:"type" enum:"http,h2,ws,quic,grpc,httpupgrade"`
+	Type               string                  `json:"type" enum:"http,h2,xhttp,ws,quic,grpc,httpupgrade"`
 	HTTPOptions        V2RayHTTPOptions        `json:"-"`
 	WebsocketOptions   V2RayWebsocketOptions   `json:"-"`
 	QUICOptions        V2RayQUICOptions        `json:"-"`
 	GRPCOptions        V2RayGRPCOptions        `json:"-"`
 	HTTPUpgradeOptions V2RayHTTPUpgradeOptions `json:"-"`
+	XHTTPOptions        V2RayXHTTPOptions        `json:"-"`
 }
 
 type V2RayTransportOptions _V2RayTransportOptions
@@ -27,6 +28,8 @@ func (o V2RayTransportOptions) MarshalJSON() ([]byte, error) {
 	switch o.Type {
 	case C.V2RayTransportTypeHTTP, C.V2RayTransportTypeHTTP2:
 		v = o.HTTPOptions
+	case C.V2RayTransportTypeXHTTP:
+		v = o.XHTTPOptions
 	case C.V2RayTransportTypeWebsocket:
 		v = o.WebsocketOptions
 	case C.V2RayTransportTypeQUIC:
@@ -52,6 +55,8 @@ func (o *V2RayTransportOptions) UnmarshalJSON(bytes []byte) error {
 	switch o.Type {
 	case C.V2RayTransportTypeHTTP, C.V2RayTransportTypeHTTP2:
 		v = &o.HTTPOptions
+	case C.V2RayTransportTypeXHTTP:
+		v = &o.XHTTPOptions
 	case C.V2RayTransportTypeWebsocket:
 		v = &o.WebsocketOptions
 	case C.V2RayTransportTypeQUIC:
@@ -75,12 +80,19 @@ func (o V2RayTransportOptions) DescribeSchema(builder schema.Builder) (*schema.N
 		return schema.DiscriminatedUnion(builder, "type", true, []schema.UnionVariant{
 			{Value: C.V2RayTransportTypeHTTP, StructType: reflect.TypeFor[V2RayHTTPOptions]()},
 			{Value: C.V2RayTransportTypeHTTP2, StructType: reflect.TypeFor[V2RayHTTPOptions]()},
+			{Value: C.V2RayTransportTypeXHTTP, StructType: reflect.TypeFor[V2RayXHTTPOptions]()},
 			{Value: C.V2RayTransportTypeWebsocket, StructType: reflect.TypeFor[V2RayWebsocketOptions]()},
 			{Value: C.V2RayTransportTypeQUIC, StructType: reflect.TypeFor[V2RayQUICOptions]()},
 			{Value: C.V2RayTransportTypeGRPC, StructType: reflect.TypeFor[V2RayGRPCOptions]()},
 			{Value: C.V2RayTransportTypeHTTPUpgrade, StructType: reflect.TypeFor[V2RayHTTPUpgradeOptions]()},
 		}, nil)
 	})
+}
+
+type V2RayXHTTPOptions struct {
+	Host    string               `json:"host,omitempty"`
+	Path    string               `json:"path,omitempty"`
+	Headers badoption.HTTPHeader `json:"headers,omitempty"`
 }
 
 type V2RayHTTPOptions struct {
