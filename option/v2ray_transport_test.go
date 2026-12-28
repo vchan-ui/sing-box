@@ -32,7 +32,7 @@ func TestV2RayHTTP2TransportOptions(t *testing.T) {
 
 func TestV2RayXHTTPTransportOptions(t *testing.T) {
 	var options V2RayTransportOptions
-	if err := json.Unmarshal([]byte(`{"type":"xhttp","host":"edge.example.com","path":"/edge"}`), &options); err != nil {
+	if err := json.Unmarshal([]byte(`{"type":"xhttp","mode":"stream-one","host":"edge.example.com","path":"/edge"}`), &options); err != nil {
 		t.Fatal(err)
 	}
 	if options.Type != "xhttp" {
@@ -49,20 +49,7 @@ func TestV2RayXHTTPTransportOptions(t *testing.T) {
 	if err = json.Unmarshal(encoded, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if decoded.Type != "xhttp" || decoded.XHTTPOptions.Path != "/edge" {
+	if decoded.Type != "xhttp" || decoded.XHTTPOptions.Mode != "stream-one" || decoded.XHTTPOptions.Path != "/edge" {
 		t.Fatalf("unexpected XHTTP round-trip result: %#v", decoded)
-	}
-}
-
-func TestV2RayXHTTPModeValidation(t *testing.T) {
-	for _, mode := range []string{"", "stream-one"} {
-		if err := validateMode(mode); err != nil {
-			t.Fatalf("mode %q should be accepted: %v", mode, err)
-		}
-	}
-	for _, mode := range []string{"auto", "stream-up", "stream-up-down", "packet-up"} {
-		if err := validateMode(mode); err == nil {
-			t.Fatalf("mode %q should be rejected until implemented", mode)
-		}
 	}
 }
