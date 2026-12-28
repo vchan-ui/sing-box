@@ -77,6 +77,9 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		if inbound.tlsConfig == nil {
 			return nil, C.ErrTLSRequired
 		}
+		if !supportsAnyTLSTCPTransport(options.Transport.Type) {
+			return nil, E.New("unsupported AnyTLS transport: ", options.Transport.Type)
+		}
 		if options.Transport.Type == C.V2RayTransportTypeH2C {
 			return nil, E.New("AnyTLS requires TLS; h2c transport is not supported")
 		}
@@ -182,4 +185,15 @@ func (h *inboundTransportHandler) NewConnectionEx(ctx context.Context, conn net.
 	metadata.Source = source
 	metadata.Destination = destination
 	(*Inbound)(h).NewConnection(ctx, conn, metadata, onClose)
+}
+
+
+// supportsAnyTLSTCPTransport lists V2Ray transports that expose a TCP byte stream to AnyTLS.
+func supportsAnyTLSTCPTransport(transportType string) bool {
+	switch transportType {
+	case C.V2RayTransportTypeHTTP, C.V2RayTransportTypeHTTP2, C.V2RayTransportTypeXHTTP, C.V2RayTransportTypeWebsocket, C.V2RayTransportTypeGRPC, C.V2RayTransportTypeHTTPUpgrade:
+		return true
+	default:
+		return false
+	}
 }
