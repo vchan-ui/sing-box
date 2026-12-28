@@ -13,6 +13,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-box/transport/v2ray"
 	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
@@ -37,6 +38,7 @@ type Outbound struct {
 	tlsConfig     tls.Config
 	clientOptions anytls.ClientOptions
 	client        *anytls.Client
+	transport     adapter.V2RayClientTransport
 	uotClient     *uot.Client
 	logger        log.ContextLogger
 }
@@ -76,6 +78,13 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	}
 
 	outbound.dialer = tls.NewDialer(outboundDialer, tlsConfig)
+	if options.Transport != nil && options.Transport.Type != "" {
+		if options.Transport.Type == C.V2RayTransportTypeH2C {
+			return nil, E.New("AnyTLS requires TLS; h2c transport is not supported")
+		}
+		outbound.transport, err = v2ray.NewClientTransport(ctx, outboundDialer, outbound.server, *options.Transport, tlsConfig)
+		if err != nil { return nil, E.Cause(err, "create AnyTLS client transport: ", options.Transport.Type) }
+	}
 
 	outbound.clientOptions = anytls.ClientOptions{
 		Password:                 options.Password,
@@ -99,6 +108,7 @@ func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	}
 	h.client = client
 	scope.Add(client.Close)
+	if h.transport != nil { scope.Add(h.transport.Close) }
 	h.uotClient = &uot.Client{
 		Dialer:  anytlsDialer(client.DialContext),
 		Version: uot.Version,
@@ -117,7 +127,9 @@ func (d anytlsDialer) ListenPacket(ctx context.Context, destination M.Socksaddr)
 }
 
 func (h *Outbound) dialOut(ctx context.Context) (net.Conn, error) {
-	return h.dialer.DialTLSContext(adapter.ContextForMultiplexSession(ctx), h.server)
+	ctx = adapter.ContextForMultiplexSession(ctx)
+	if h.transport != nil { return h.transport.DialContext(ctx) }
+	return h.dialer.DialTLSContext(ctx, h.server)
 }
 
 func (h *Outbound) MultiplexEnabled() bool {
