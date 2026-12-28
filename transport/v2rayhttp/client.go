@@ -129,3 +129,37 @@ func (c *http2Client) DialContext(ctx context.Context) (net.Conn, error) {
 func (c *http2Client) MultiplexEnabled() bool {
 	return true
 }
+
+func NewH2CClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, options option.V2RayHTTPOptions) (adapter.V2RayClientTransport, error) {
+	if options.Method == "" {
+		options.Method = http.MethodPut
+	}
+	requestURL := url.URL{Host: serverAddr.String(), Scheme: "http"}
+	if err := badhttp.URLSetPath(&requestURL, options.Path); err != nil {
+		return nil, E.Cause(err, "parse H2C path")
+	}
+	if !strings.HasPrefix(requestURL.Path, "/") {
+		requestURL.Path = "/" + requestURL.Path
+	}
+	hosts := options.Host
+	if len(hosts) == 0 {
+		hosts = []string{badhttp.FormatHost(serverAddr.AddrString())}
+	}
+	header, err := http2client.NewHeader(options.Headers.Build())
+	if err != nil {
+		return nil, err
+	}
+	return &http2Client{
+		Client: http2client.NewClient(http2client.Config{
+			SendPingTimeout: time.Duration(options.IdleTimeout),
+			PingTimeout: time.Duration(options.PingTimeout),
+		}, http2client.NewDialFunc(dialer, serverAddr)),
+		hosts: hosts,
+		request: http2client.Request{
+			Method: options.Method,
+			Scheme: "http",
+			Path: requestURL.RequestURI(),
+			Header: header,
+		},
+	}, nil
+}
