@@ -33,9 +33,9 @@ type Client struct {
 
 func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, options option.V2RayHTTPUpgradeOptions, tlsConfig tls.Config) (*Client, error) {
 	if tlsConfig != nil {
-		if len(tlsConfig.NextProtos()) == 0 {
-			tlsConfig.SetNextProtos([]string{"http/1.1"})
-		}
+		// HTTPUpgrade requires an HTTP/1.1 connection; h2 ALPN would break
+		// the HTTP/1.1 Upgrade handshake.
+		tlsConfig.SetNextProtos([]string{"http/1.1"})
 		dialer = tls.NewDialer(dialer, tlsConfig)
 	}
 	var host string
