@@ -1,0 +1,66 @@
+# Xboard Protocol Inbound Integration Matrix
+
+Target reference: Heki's published protocol/transport matrix (VMess, VLESS, Trojan, SS, SSR, Hysteria2, TUIC, AnyTLS, Naive, Mieru).
+
+This document distinguishes **implemented inbound protocol handlers** from **transport modes that are actually wired into this sing-box branch**. A protocol must not be marked supported merely because its name can be parsed from configuration.
+
+## 1. Current inbound protocol entry points
+
+| Protocol | Inbound package on this branch | Current status / notes |
+|---|---|---|
+| VMess | `protocol/vmess` | Present; multi-user authentication; V2Ray transport factory is wired |
+| VLESS | `protocol/vless` | Present; multi-user authentication; TLS/Reality and Vision flow options; V2Ray transport factory is wired |
+| Trojan | `protocol/trojan` | Present; multi-user authentication; TLS/Reality and V2Ray transport factory are wired |
+| Shadowsocks | `protocol/shadowsocks` | Present; TCP/UDP and multi-user paths; not SSR |
+| SOCKS5 | `protocol/socks` | Present as SOCKS inbound; not a V2Ray transport wrapper |
+| Hysteria2 | `protocol/hysteria2` | Present; QUIC/TLS inbound |
+| TUIC | `protocol/tuic` | Present; QUIC/TLS inbound |
+| AnyTLS | `protocol/anytls` | Present; independent TCP/TLS inbound; no V2Ray transport wrapper currently |
+| ShadowsocksR (SSR) | — | No SSR inbound implementation identified |
+| Naive | — | No Naive inbound implementation identified |
+| Mieru | — | No Mieru inbound implementation identified |
+
+## 2. Transport wiring currently present
+
+The shared V2Ray transport option and factory currently enumerate:
+
+- `http`
+- `ws`
+- `grpc`
+- `httpupgrade`
+- `quic`
+
+VMess, VLESS and Trojan call this factory from their inbound constructors. TLS is configured separately from the transport, so the intended representation is a protocol + transport + optional TLS combination, not a single opaque string such as `ws+tls`.
+
+| Target mode from Heki matrix | Current branch assessment |
+|---|---|
+| TCP / TCP+TLS | Native protocol listener plus optional TLS for the relevant protocol |
+| WS / WS+TLS | Shared V2Ray WebSocket transport is wired for VMess/VLESS/Trojan |
+| HTTPUpgrade / HTTPUpgrade+TLS | Shared HTTPUpgrade transport is wired for VMess/VLESS/Trojan |
+| gRPC / gRPC+TLS | Shared gRPC transport is wired for VMess/VLESS/Trojan |
+| H2 / H2+TLS | HTTP transport exists; exact H2 interoperability and configuration mapping require protocol-level verification |
+| H2C | Not explicitly represented as a separate transport mode; requires implementation and interoperability tests |
+| XHTTP / SplitHTTP | Not present in the current V2Ray transport option/factory; requires a real transport implementation |
+| Hysteria2 / TUIC | Native QUIC protocol inbounds; do not route through the V2Ray transport factory |
+| AnyTLS WS / HTTPUpgrade / H2 / gRPC / XHTTP | Not wired in the current AnyTLS inbound; must be implemented in AnyTLS's own transport integration, not assumed from VMess/VLESS/Trojan support |
+
+## 3. Integration rules
+
+1. Keep protocol authentication and transport framing separate. A VMess user, VLESS UUID/flow, or Trojan password is authenticated by its protocol service after the transport has delivered a byte stream.
+2. Keep TLS as an independent layer/configuration. `ws+tls`, for example, means WebSocket transport with TLS enabled; it is not a new protocol.
+3. Keep UDP-native protocols on their native paths. Hysteria2 and TUIC are QUIC-based; Shadowsocks and SOCKS also have packet paths that must not be lost when adding TCP wrappers.
+4. Do not advertise XHTTP, H2C, SSR, Naive, or Mieru until their server-side implementation and interoperability tests exist.
+5. Xboard adapter mapping must preserve the panel's protocol-specific fields and user identity. Runtime policy (speed/device/IP limits and online-IP reporting) must be applied after protocol authentication, with both stream and packet paths accounted for.
+
+## 4. Suggested implementation order
+
+1. Establish a shared normalized transport model and compatibility mapping for TCP/TLS, WS, HTTPUpgrade, H2/H2C and gRPC.
+2. Add and test XHTTP/SplitHTTP as a real server transport, then wire it into VMess, VLESS and Trojan.
+3. Add H2C/H2 interoperability tests and document exact TLS/ALPN requirements.
+4. Extend AnyTLS transport handling independently and verify UDP/UoT behavior.
+5. Add remaining protocol families only when the selected core has genuine inbound implementations (SSR, Naive, Mieru are not supplied by the current modules).
+6. Run protocol-by-protocol client interoperability tests before updating README support badges or release claims.
+
+## 5. Upstream reference
+
+Heki documentation supplied for this integration target: https://hekicore.github.io/heki-docs/
