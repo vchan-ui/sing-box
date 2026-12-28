@@ -131,6 +131,8 @@ func (s *Server) Network() []string {
 
 func (s *Server) Serve(listener net.Listener) error {
 	if s.tlsConfig != nil {
+		// WebSocket upgrade is served over HTTP/1.1, not HTTP/2.
+		s.tlsConfig.SetNextProtos([]string{"http/1.1"})
 		listener = aTLS.NewListener(listener, s.tlsConfig)
 	}
 	return s.httpServer.Serve(listener)
