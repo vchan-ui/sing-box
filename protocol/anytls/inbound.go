@@ -14,6 +14,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-box/transport/v2ray"
 	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/auth"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -33,6 +34,7 @@ type Inbound struct {
 	logger    logger.ContextLogger
 	listener  *listener.Listener
 	service   *anytls.MultiService[string]
+	transport adapter.V2RayServerTransport
 }
 
 func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.AnyTLSInboundOptions) (adapter.Inbound, error) {
@@ -71,6 +73,18 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		return nil, err
 	}
 	inbound.service = service
+	if options.Transport != nil && options.Transport.Type != "" {
+		if options.Transport.Type == C.V2RayTransportTypeH2C {
+			return nil, E.New("AnyTLS requires TLS; h2c transport is not supported")
+		}
+		inbound.transport, err = v2ray.NewServerTransport(ctx, logger, *options.Transport, inbound.tlsConfig, (*inboundTransportHandler)(inbound))
+		if err != nil {
+			return nil, E.Cause(err, "create AnyTLS server transport: ", options.Transport.Type)
+		}
+		if !common.Contains(inbound.transport.Network(), N.NetworkTCP) {
+			return nil, E.New("AnyTLS transport must provide TCP: ", options.Transport.Type)
+		}
+	}
 	inbound.listener = listener.New(listener.Options{
 		Context:           ctx,
 		Logger:            logger,
@@ -85,18 +99,29 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if stage != adapter.StartStateStart {
 		return nil
 	}
-	if h.tlsConfig != nil {
+	if h.tlsConfig != nil && h.transport == nil {
 		err := h.tlsConfig.Start()
 		if err != nil {
 			return err
 		}
 		scope.Add(h.tlsConfig.Close)
 	}
-	err := h.listener.Start()
-	if err != nil {
-		return err
+	if h.transport == nil {
+		err := h.listener.Start()
+		if err != nil { return err }
+		scope.Add(h.listener.Close)
+		return nil
 	}
+	scope.Add(h.transport.Close)
 	scope.Add(h.listener.Close)
+	tcpListener, err := h.listener.ListenTCP()
+	if err != nil { return err }
+	go func() {
+		serveErr := h.transport.Serve(tcpListener)
+		if serveErr != nil && !E.IsClosed(serveErr) {
+			h.logger.Error("AnyTLS transport serve error: ", serveErr)
+		}
+	}()
 	return nil
 }
 
@@ -136,4 +161,20 @@ func (h *inboundHandler) NewConnectionEx(ctx context.Context, conn net.Conn, sou
 		h.logger.InfoContext(ctx, "inbound connection to ", metadata.Destination)
 	}
 	h.router.RouteConnectionEx(ctx, conn, metadata, onClose)
+}
+
+
+var _ adapter.V2RayServerTransportHandler = (*inboundTransportHandler)(nil)
+
+type inboundTransportHandler Inbound
+
+func (h *inboundTransportHandler) NewConnectionEx(ctx context.Context, conn net.Conn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
+	var metadata adapter.InboundContext
+	metadata.Inbound = h.Tag()
+	metadata.InboundType = h.Type()
+	//nolint:staticcheck
+	metadata.InboundDetour = h.listener.ListenOptions().Detour
+	metadata.Source = source
+	metadata.Destination = destination.Unwrap()
+	(*Inbound)(h).NewConnection(ctx, conn, metadata, onClose)
 }
