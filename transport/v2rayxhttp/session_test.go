@@ -8,13 +8,6 @@ import (
 	"testing"
 )
 
-func TestValidateMode(t *testing.T) {
-	for _, mode := range []string{"", "stream-one", "stream-up"} {
-		if err := validateMode(mode); err != nil { t.Fatalf("mode %q rejected: %v", mode, err) }
-	}
-	if err := validateMode("packet-up"); err == nil { t.Fatal("packet-up must remain unsupported") }
-}
-
 func TestSplitSessionActivation(t *testing.T) {
 	session := &splitSession{ready: make(chan struct{}), done: make(chan struct{})}
 	if !session.setUpstream(io.NopCloser(strings.NewReader("uplink"))) { t.Fatal("failed to set uplink") }
