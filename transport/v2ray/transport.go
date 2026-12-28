@@ -30,6 +30,8 @@ func NewServerTransport(ctx context.Context, logger logger.ContextLogger, option
 	switch options.Type {
 	case C.V2RayTransportTypeHTTP:
 		return v2rayhttp.NewServer(ctx, logger, options.HTTPOptions, tlsConfig, handler)
+	case C.V2RayTransportTypeH2C:
+		return v2rayhttp.NewH2CServer(ctx, logger, options.HTTPOptions, handler)
 	case C.V2RayTransportTypeXHTTP:
 		return v2rayxhttp.NewServer(ctx, logger, options.XHTTPOptions, tlsConfig, handler)
 	case C.V2RayTransportTypeHTTP2:
@@ -60,6 +62,8 @@ func NewClientTransport(ctx context.Context, dialer N.Dialer, serverAddr M.Socks
 	switch options.Type {
 	case C.V2RayTransportTypeHTTP:
 		return v2rayhttp.NewClient(ctx, dialer, serverAddr, options.HTTPOptions, tlsConfig)
+	case C.V2RayTransportTypeH2C:
+		return v2rayhttp.NewH2CClient(ctx, dialer, serverAddr, options.HTTPOptions)
 	case C.V2RayTransportTypeXHTTP:
 		return v2rayxhttp.NewClient(ctx, dialer, serverAddr, options.XHTTPOptions, tlsConfig)
 	case C.V2RayTransportTypeHTTP2:
