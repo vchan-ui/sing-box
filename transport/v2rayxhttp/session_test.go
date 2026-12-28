@@ -167,3 +167,24 @@ func TestExpiredSplitSessionRejectsAttachments(t *testing.T) {
 	}
 	session.close()
 }
+
+func TestPacketUpRejectsMalformedRoutesWithoutCreatingSessions(t *testing.T) {
+	server := &Server{path: "/xhttp", mode: "packet-up", sessions: make(map[string]*splitSession)}
+	tests := []struct {
+		method string
+		path string
+	}{
+		{method: "POST", path: "/xhttp/session/not-a-number"},
+		{method: "GET", path: "/xhttp/session/extra"},
+		{method: "POST", path: "/wrong/session/0"},
+	}
+	for _, test := range tests {
+		request := httptest.NewRequest(test.method, test.path, strings.NewReader("payload"))
+		recorder := httptest.NewRecorder()
+		server.servePacketUp(recorder, request)
+		if len(server.sessions) != 0 {
+			t.Errorf("malformed request %s %s created a session", test.method, test.path)
+			server.sessions = make(map[string]*splitSession)
+		}
+	}
+}
