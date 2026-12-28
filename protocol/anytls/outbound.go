@@ -39,7 +39,6 @@ type Outbound struct {
 	transport     adapter.V2RayClientTransport
 	clientOptions anytls.ClientOptions
 	client        *anytls.Client
-	transport     adapter.V2RayClientTransport
 	uotClient     *uot.Client
 	logger        log.ContextLogger
 }
@@ -112,7 +111,6 @@ func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if h.transport != nil {
 		scope.Add(h.transport.Close)
 	}
-	if h.transport != nil { scope.Add(h.transport.Close) }
 	h.uotClient = &uot.Client{
 		Dialer:  anytlsDialer(client.DialContext),
 		Version: uot.Version,
