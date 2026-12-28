@@ -180,6 +180,15 @@ func (s *Server) sessionFor(id string) *splitSession {
 	if session := s.sessions[id]; session != nil { return session }
 	session := &splitSession{ready: make(chan struct{}), done: make(chan struct{})}
 	s.sessions[id] = session
+	time.AfterFunc(30*time.Second, func() {
+		select {
+		case <-session.ready:
+			return
+		default:
+			session.close()
+			s.removeSession(id, session)
+		}
+	})
 	return session
 }
 
