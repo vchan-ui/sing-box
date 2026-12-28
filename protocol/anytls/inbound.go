@@ -88,6 +88,7 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 			return nil, E.Cause(err, "create AnyTLS server transport: ", options.Transport.Type)
 		}
 		if !common.Contains(inbound.transport.Network(), N.NetworkTCP) {
+			_ = inbound.transport.Close()
 			return nil, E.New("AnyTLS transport must provide TCP: ", options.Transport.Type)
 		}
 	}
@@ -106,11 +107,12 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		return nil
 	}
 	if h.tlsConfig != nil {
-		err := h.tlsConfig.Start()
-		if err != nil {
+		// Register cleanup before Start so a partially initialized TLS config is
+		// still closed if Start returns an error.
+		scope.Add(h.tlsConfig.Close)
+		if err := h.tlsConfig.Start(); err != nil {
 			return err
 		}
-		scope.Add(h.tlsConfig.Close)
 	}
 	if h.transport == nil {
 		err := h.listener.Start()
