@@ -70,3 +70,20 @@ func TestV2RayXHTTPStreamUpOptions(t *testing.T) {
 		t.Fatalf("unexpected XHTTP stream-up round-trip: %#v", decoded.XHTTPOptions)
 	}
 }
+
+func TestV2RayXHTTPPacketUpOptions(t *testing.T) {
+	var options V2RayTransportOptions
+	if err := json.Unmarshal([]byte(`{"type":"xhttp","mode":"packet-up","path":"/edge"}`), &options); err != nil {
+		t.Fatal(err)
+	}
+	if options.XHTTPOptions.Mode != "packet-up" {
+		t.Fatalf("unexpected XHTTP mode: %q", options.XHTTPOptions.Mode)
+	}
+	encoded, err := json.Marshal(options)
+	if err != nil { t.Fatal(err) }
+	var decoded V2RayTransportOptions
+	if err = json.Unmarshal(encoded, &decoded); err != nil { t.Fatal(err) }
+	if decoded.XHTTPOptions.Mode != "packet-up" {
+		t.Fatalf("unexpected XHTTP packet-up round-trip: %#v", decoded.XHTTPOptions)
+	}
+}
