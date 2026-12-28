@@ -131,6 +131,10 @@ func (c *Client) openStream(ctx context.Context, method, path string) (*http2cli
 	return stream, nil
 }
 
+func (c *Client) CloseIdleConnections() {
+	c.client.CloseIdleConnections()
+}
+
 func (c *Client) Close() error { return c.client.Close() }
 
 func contains(values []string, value string) bool {
