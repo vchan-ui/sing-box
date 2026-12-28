@@ -7,7 +7,6 @@ import (
 	"os"
 	"sync"
 	"time"
-
 )
 
 type serverConn struct {
@@ -35,7 +34,7 @@ func (c *serverConn) LocalAddr() net.Addr {
 }
 func (c *serverConn) RemoteAddr() net.Addr {
 	host, port, err := net.SplitHostPort(c.request.RemoteAddr)
-	if err != nil { return M.Socksaddr{} }
+	if err != nil { return &net.TCPAddr{} }
 	addr, err := net.ResolveTCPAddr("tcp", net.JoinHostPort(host, port))
 	if err != nil { return nil }
 	return addr
