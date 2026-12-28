@@ -3,6 +3,7 @@ package v2rayxhttp
 import (
 	"context"
 	"io"
+	"strconv"
 	"net"
 	"net/http"
 	"net/url"
@@ -49,6 +50,7 @@ type splitSession struct {
 	localAddr net.Addr
 	getContext context.Context
 	downstreamActive bool
+	packets *packetReader
 	ready chan struct{}
 	done chan struct{}
 	readyOnce sync.Once
@@ -61,6 +63,7 @@ func (ss *splitSession) close() {
 		close(ss.done)
 		ss.mu.Lock()
 		if ss.upstream != nil { _ = ss.upstream.Close() }
+		if ss.packets != nil { _ = ss.packets.Close() }
 		ss.mu.Unlock()
 	})
 }
@@ -94,7 +97,7 @@ func (ss *splitSession) activateDownstream() {
 }
 
 func (ss *splitSession) signalReady() {
-	if ss.upstream != nil && ss.downstream != nil && ss.downstreamActive {
+	if (ss.upstream != nil || ss.packets != nil) && ss.downstream != nil && ss.downstreamActive {
 		ss.readyOnce.Do(func() { close(ss.ready) })
 	}
 }
@@ -141,6 +144,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveSplit(w, r)
 		return
 	}
+	if s.mode == "packet-up" {
+		s.servePacketUp(w, r)
+		return
+	}
 	s.serveStreamOne(w, r)
 }
 
@@ -179,6 +186,7 @@ func (s *Server) sessionFor(id string) *splitSession {
 	defer s.sessionMu.Unlock()
 	if session := s.sessions[id]; session != nil { return session }
 	session := &splitSession{ready: make(chan struct{}), done: make(chan struct{})}
+	if s.mode == "packet-up" { session.packets = newPacketReader(64) }
 	s.sessions[id] = session
 	time.AfterFunc(30*time.Second, func() {
 		select {
@@ -196,6 +204,100 @@ func (s *Server) removeSession(id string, session *splitSession) {
 	s.sessionMu.Lock()
 	if s.sessions[id] == session { delete(s.sessions, id) }
 	s.sessionMu.Unlock()
+}
+
+
+const maxPacketPayload = 1 << 20
+
+func (s *Server) parseSessionPath(requestPath string) (string, []string, bool) {
+	base := strings.TrimSuffix(s.path, "/")
+	var suffix string
+	if base == "" {
+		suffix = strings.TrimPrefix(requestPath, "/")
+	} else {
+		suffix = strings.TrimPrefix(requestPath, base)
+		if !strings.HasPrefix(suffix, "/") { return "", nil, false }
+		suffix = strings.TrimPrefix(suffix, "/")
+	}
+	parts := strings.Split(suffix, "/")
+	if len(parts) == 0 || parts[0] == "" { return "", nil, false }
+	for _, part := range parts {
+		if part == "" { return "", nil, false }
+	}
+	return parts[0], parts[1:], true
+}
+
+func (s *Server) servePacketUp(w http.ResponseWriter, r *http.Request) {
+	sessionID, suffix, ok := s.parseSessionPath(r.URL.Path)
+	if !ok { http.NotFound(w, r); return }
+	session := s.sessionFor(sessionID)
+
+	switch r.Method {
+	case http.MethodPost:
+		if len(suffix) != 1 {
+			http.NotFound(w, r)
+			return
+		}
+		sequence, err := strconv.ParseUint(suffix[0], 10, 64)
+		if err != nil {
+			http.Error(w, "invalid packet sequence", http.StatusBadRequest)
+			return
+		}
+		payload, err := io.ReadAll(io.LimitReader(r.Body, maxPacketPayload+1))
+		if err != nil {
+			http.Error(w, "failed to read packet payload", http.StatusBadRequest)
+			return
+		}
+		if len(payload) > maxPacketPayload {
+			http.Error(w, "packet payload too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		if err = session.packets.Push(sequence, payload); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+	case http.MethodGet:
+		if len(suffix) != 0 {
+			http.NotFound(w, r)
+			return
+		}
+		if !session.setDownstream(r.Context(), w, badhttp.SourceAddress(r), localAddress(r)) {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Accel-Buffering", "no")
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		if flusher, ok := w.(http.Flusher); ok { flusher.Flush() }
+		session.activateDownstream()
+		select {
+		case <-session.ready:
+			session.startOnce.Do(func() {
+				conn := &splitServerConn{session: session}
+				s.handler.NewConnectionEx(session.getContext, conn, session.remoteAddr, M.Socksaddr{}, N.OnceClose(func(error) {
+					session.close()
+					s.removeSession(sessionID, session)
+				}))
+			})
+		case <-session.done:
+			return
+		case <-r.Context().Done():
+			session.close()
+			s.removeSession(sessionID, session)
+			return
+		}
+		select {
+		case <-session.done:
+		case <-r.Context().Done():
+			session.close()
+			s.removeSession(sessionID, session)
+		}
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
 }
 
 func (s *Server) serveSplit(w http.ResponseWriter, r *http.Request) {
