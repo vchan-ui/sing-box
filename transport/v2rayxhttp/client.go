@@ -76,7 +76,10 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 	var raw [18]byte
 	if _, err := rand.Read(raw[:]); err != nil { return nil, err }
 	sessionID := base64.RawURLEncoding.EncodeToString(raw[:])
-	path := strings.TrimSuffix(c.path, "/") + "/" + sessionID
+	baseURL, err := url.ParseRequestURI(c.path)
+	if err != nil { _ = uplink.Close(); return nil, E.Cause(err, "parse XHTTP request path") }
+	baseURL.Path = strings.TrimSuffix(baseURL.Path, "/") + "/" + sessionID
+	path := baseURL.RequestURI()
 	uplink, err := c.openStream(ctx, http.MethodPost, path)
 	if err != nil { return nil, err }
 	downlink, err := c.openStream(ctx, http.MethodGet, path)
