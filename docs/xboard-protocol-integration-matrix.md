@@ -38,7 +38,7 @@ VMess, VLESS and Trojan call this factory from their inbound constructors. TLS i
 | WS / WS+TLS | Shared V2Ray WebSocket transport is wired for VMess/VLESS/Trojan |
 | HTTPUpgrade / HTTPUpgrade+TLS | Shared HTTPUpgrade transport is wired for VMess/VLESS/Trojan |
 | gRPC / gRPC+TLS | Shared gRPC transport is wired for VMess/VLESS/Trojan |
-| H2 / H2+TLS | HTTP transport exists; exact H2 interoperability and configuration mapping require protocol-level verification |
+| H2 / H2+TLS | Explicit `type: h2` mode added for VMess/VLESS/Trojan; requires TLS and reuses the existing HTTP/2-capable V2Ray HTTP transport. Client/server ALPN interoperability still needs runtime tests |
 | H2C | Not explicitly represented as a separate transport mode; requires implementation and interoperability tests |
 | XHTTP / SplitHTTP | Not present in the current V2Ray transport option/factory; requires a real transport implementation |
 | Hysteria2 / TUIC | Native QUIC protocol inbounds; do not route through the V2Ray transport factory |
@@ -54,8 +54,8 @@ VMess, VLESS and Trojan call this factory from their inbound constructors. TLS i
 
 ## 4. Suggested implementation order
 
-1. Establish a shared normalized transport model and compatibility mapping for TCP/TLS, WS, HTTPUpgrade, H2/H2C and gRPC.
-2. Add and test XHTTP/SplitHTTP as a real server transport, then wire it into VMess, VLESS and Trojan.
+1. Establish a shared normalized transport model and compatibility mapping for TCP/TLS, WS, HTTPUpgrade, H2/H2C and gRPC. The explicit TLS-only `h2` alias is now wired to the existing HTTP/2-capable transport.
+2. Add and test XHTTP/SplitHTTP as a real server transport, then wire it into VMess, VLESS and Trojan. This remains unimplemented.
 3. Add H2C/H2 interoperability tests and document exact TLS/ALPN requirements.
 4. Extend AnyTLS transport handling independently and verify UDP/UoT behavior.
 5. Add remaining protocol families only when the selected core has genuine inbound implementations (SSR, Naive, Mieru are not supplied by the current modules).
