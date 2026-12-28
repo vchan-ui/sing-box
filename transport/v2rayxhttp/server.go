@@ -2,24 +2,27 @@ package v2rayxhttp
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/badhttp"
 	"github.com/sagernet/sing-box/common/tls"
-	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common"
+	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	aTLS "github.com/sagernet/sing/common/tls"
-	E "github.com/sagernet/sing/common/exceptions"
 )
 
 var _ adapter.V2RayServerTransport = (*Server)(nil)
@@ -32,16 +35,83 @@ type Server struct {
 	httpServer *http.Server
 	host string
 	path string
+	mode string
+	sessionMu sync.Mutex
+	sessions map[string]*splitSession
+}
+
+type splitSession struct {
+	mu sync.Mutex
+	upstream io.ReadCloser
+	downstream http.ResponseWriter
+	flusher *http.ResponseController
+	remoteAddr net.Addr
+	localAddr net.Addr
+	getContext context.Context
+	ready chan struct{}
+	done chan struct{}
+	readyOnce sync.Once
+	closeOnce sync.Once
+	startOnce sync.Once
+}
+
+func (ss *splitSession) close() {
+	ss.closeOnce.Do(func() {
+		close(ss.done)
+		ss.mu.Lock()
+		if ss.upstream != nil { _ = ss.upstream.Close() }
+		ss.mu.Unlock()
+	})
+}
+
+func (ss *splitSession) setUpstream(body io.ReadCloser) bool {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	if ss.upstream != nil { return false }
+	ss.upstream = body
+	ss.signalReady()
+	return true
+}
+
+func (ss *splitSession) setDownstream(ctx context.Context, writer http.ResponseWriter, remote, local net.Addr) bool {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	if ss.downstream != nil { return false }
+	ss.downstream = writer
+	ss.flusher = http.NewResponseController(writer)
+	ss.remoteAddr = remote
+	ss.localAddr = local
+	ss.getContext = ctx
+	ss.signalReady()
+	return true
+}
+
+func (ss *splitSession) signalReady() {
+	if ss.upstream != nil && ss.downstream != nil {
+		ss.readyOnce.Do(func() { close(ss.ready) })
+	}
 }
 
 func NewServer(ctx context.Context, logger logger.ContextLogger, options option.V2RayXHTTPOptions, tlsConfig tls.ServerConfig, handler adapter.V2RayServerTransportHandler) (*Server, error) {
 	if tlsConfig == nil {
 		return nil, E.New("XHTTP currently requires TLS; h2c will be added separately")
 	}
+	mode := options.Mode
+	if mode == "" { mode = "stream-one" }
+	if mode != "stream-one" && mode != "stream-up" {
+		return nil, E.New("unsupported XHTTP mode: ", mode)
+	}
 	path := options.Path
 	if path == "" { path = "/" }
 	if !strings.HasPrefix(path, "/") { path = "/" + path }
-	s := &Server{ctx: ctx, logger: logger, tlsConfig: tlsConfig, handler: handler, host: options.Host, path: path}
+	parsed, err := url.ParseRequestURI(path)
+	if err != nil { return nil, E.Cause(err, "parse XHTTP path") }
+	path = parsed.Path
+	s := &Server{
+		ctx: ctx, logger: logger, tlsConfig: tlsConfig, handler: handler,
+		host: options.Host, path: path, mode: mode,
+		sessions: make(map[string]*splitSession),
+	}
 	s.httpServer = &http.Server{
 		Handler: s,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -53,15 +123,19 @@ func NewServer(ctx context.Context, logger logger.ContextLogger, options option.
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
+	if s.host != "" && !strings.EqualFold(r.Host, s.host) {
 		http.NotFound(w, r)
 		return
 	}
-	if s.host != "" && r.Host != s.host {
-		http.NotFound(w, r)
+	if s.mode == "stream-up" {
+		s.serveSplit(w, r)
 		return
 	}
-	if r.URL.Path != s.path && !strings.HasPrefix(r.URL.Path, strings.TrimSuffix(s.path, "/")+"/") {
+	s.serveStreamOne(w, r)
+}
+
+func (s *Server) serveStreamOne(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !s.validBasePath(r.URL.Path) {
 		http.NotFound(w, r)
 		return
 	}
@@ -84,6 +158,97 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = conn.Close()
 }
 
+func (s *Server) validBasePath(requestPath string) bool {
+	base := strings.TrimSuffix(s.path, "/")
+	if base == "" { base = "/" }
+	return requestPath == base || strings.HasPrefix(requestPath, base+"/")
+}
+
+func (s *Server) sessionFor(id string) *splitSession {
+	s.sessionMu.Lock()
+	defer s.sessionMu.Unlock()
+	if session := s.sessions[id]; session != nil { return session }
+	session := &splitSession{ready: make(chan struct{}), done: make(chan struct{})}
+	s.sessions[id] = session
+	return session
+}
+
+func (s *Server) removeSession(id string, session *splitSession) {
+	s.sessionMu.Lock()
+	if s.sessions[id] == session { delete(s.sessions, id) }
+	s.sessionMu.Unlock()
+}
+
+func (s *Server) serveSplit(w http.ResponseWriter, r *http.Request) {
+	base := strings.TrimSuffix(s.path, "/")
+	if base == "" { base = "/" }
+	suffix := strings.TrimPrefix(r.URL.Path, base)
+	if !strings.HasPrefix(suffix, "/") {
+		http.NotFound(w, r)
+		return
+	}
+	sessionID := strings.TrimPrefix(suffix, "/")
+	if sessionID == "" || strings.Contains(sessionID, "/") || len(sessionID) > 128 {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+
+	session := s.sessionFor(sessionID)
+	switch r.Method {
+	case http.MethodPost:
+		if !session.setUpstream(r.Body) {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		if flusher, ok := w.(http.Flusher); ok { flusher.Flush() }
+	case http.MethodGet:
+		if !session.setDownstream(r.Context(), w, badhttp.SourceAddress(r), localAddress(r)) {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Accel-Buffering", "no")
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		if flusher, ok := w.(http.Flusher); ok { flusher.Flush() }
+	}
+
+	select {
+	case <-session.ready:
+		session.startOnce.Do(func() {
+			conn := &splitServerConn{session: session}
+			s.handler.NewConnectionEx(session.getContext, conn, session.remoteAddr, M.Socksaddr{}, N.OnceClose(func(error) {
+				session.close()
+				s.removeSession(sessionID, session)
+			}))
+		})
+	case <-session.done:
+		return
+	case <-r.Context().Done():
+		session.close()
+		s.removeSession(sessionID, session)
+		return
+	}
+
+	select {
+	case <-session.done:
+	case <-r.Context().Done():
+		session.close()
+		s.removeSession(sessionID, session)
+	}
+}
+
+func localAddress(r *http.Request) net.Addr {
+	if addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && addr != nil { return addr }
+	return &net.TCPAddr{}
+}
+
 func (s *Server) Network() []string { return []string{N.NetworkTCP} }
 
 func (s *Server) Serve(listener net.Listener) error {
@@ -97,4 +262,13 @@ func (s *Server) Serve(listener net.Listener) error {
 }
 
 func (s *Server) ServePacket(net.PacketConn) error { return os.ErrInvalid }
-func (s *Server) Close() error { return common.Close(common.PtrOrNil(s.httpServer)) }
+
+func (s *Server) Close() error {
+	s.sessionMu.Lock()
+	sessions := make([]*splitSession, 0, len(s.sessions))
+	for _, session := range s.sessions { sessions = append(sessions, session) }
+	s.sessions = make(map[string]*splitSession)
+	s.sessionMu.Unlock()
+	for _, session := range sessions { session.close() }
+	return common.Close(common.PtrOrNil(s.httpServer))
+}
