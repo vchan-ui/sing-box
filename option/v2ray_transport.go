@@ -90,7 +90,7 @@ func (o V2RayTransportOptions) DescribeSchema(builder schema.Builder) (*schema.N
 }
 
 type V2RayXHTTPOptions struct {
-	Mode    string               `json:"mode,omitempty" enum:"stream-one"`
+	Mode    string               `json:"mode,omitempty" enum:"stream-one,stream-up"`
 	Host    string               `json:"host,omitempty"`
 	Path    string               `json:"path,omitempty"`
 	Headers badoption.HTTPHeader `json:"headers,omitempty"`
