@@ -85,7 +85,8 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 	if c.mode == "packet-up" {
 		downlink, err := c.openStream(ctx, http.MethodGet, path)
 		if err != nil { return nil, err }
-		return &packetClientConn{client: c.client, host: c.host, sessionPath: path, header: c.header, downlink: downlink}, nil
+		packetCtx, packetCancel := context.WithCancel(context.WithoutCancel(ctx))
+		return &packetClientConn{client: c.client, ctx: packetCtx, cancel: packetCancel, host: c.host, sessionPath: path, header: c.header, downlink: downlink}, nil
 	}
 	uplink, err := c.openStream(ctx, http.MethodPost, path)
 	if err != nil { return nil, err }
@@ -173,6 +174,8 @@ const maxClientPacketPayload = 64 << 10
 
 type packetClientConn struct {
 	client *http2client.Client
+	ctx context.Context
+	cancel context.CancelFunc
 	host string
 	sessionPath string
 	header http2client.Header
@@ -197,10 +200,10 @@ func (c *packetClientConn) Write(p []byte) (int, error) {
 		packetURL, err := url.ParseRequestURI(c.sessionPath)
 		if err != nil { return written, err }
 		packetURL.Path = strings.TrimSuffix(packetURL.Path, "/") + "/" + fmt.Sprint(c.sequence)
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
 		if !c.writeDeadline.IsZero() {
 			cancel()
-			ctx, cancel = context.WithDeadline(context.Background(), c.writeDeadline)
+			ctx, cancel = context.WithDeadline(c.ctx, c.writeDeadline)
 		}
 		stream, fallback, err := c.client.Open(ctx, http2client.Request{
 			Method: http.MethodPost,
@@ -229,6 +232,9 @@ func (c *packetClientConn) Write(p []byte) (int, error) {
 }
 
 func (c *packetClientConn) Close() error {
+	// Cancel an in-flight packet upload before waiting for writeMu: Write holds
+	// that lock while waiting for the HTTP/2 response.
+	c.cancel()
 	c.writeMu.Lock()
 	c.closed = true
 	c.writeMu.Unlock()
