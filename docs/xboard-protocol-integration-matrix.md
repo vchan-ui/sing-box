@@ -57,7 +57,7 @@ VMess, VLESS and Trojan call this factory from their inbound constructors. TLS i
 ## 4. Suggested implementation order
 
 1. Establish a shared normalized transport model and compatibility mapping for TCP/TLS, WS, HTTPUpgrade, H2/H2C and gRPC. The explicit TLS-only `h2` alias is now wired to the existing HTTP/2-capable transport.
-2. Expand XHTTP from the initial stream-one implementation to Xray-compatible stream-up/down and packet-up modes, then run cross-core interoperability tests.
+2. Complete XHTTP packet-up sequencing, configurable session/sequence placement, chunking/padding, and run cross-core interoperability tests for stream-one and stream-up/down.
 3. Add H2C client/server support and interoperability tests; keep it separate from TLS-only H2.
 4. Extend AnyTLS transport handling independently and verify UDP/UoT behavior.
 5. Add remaining protocol families only when the selected core has genuine inbound implementations (SSR, Naive, Mieru are not supplied by the current modules).
