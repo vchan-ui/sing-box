@@ -102,15 +102,17 @@ func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if stage != adapter.StartStateInitialize {
 		return nil
 	}
+	// Register transport cleanup first: client initialization can fail, and the
+	// transport may already own HTTP/2 client resources at this point.
+	if h.transport != nil {
+		scope.Add(h.transport.Close)
+	}
 	client, err := anytls.NewClient(h.clientOptions)
 	if err != nil {
 		return err
 	}
 	h.client = client
 	scope.Add(client.Close)
-	if h.transport != nil {
-		scope.Add(h.transport.Close)
-	}
 	h.uotClient = &uot.Client{
 		Dialer:  anytlsDialer(client.DialContext),
 		Version: uot.Version,
