@@ -2,11 +2,10 @@ package v2rayxhttp
 
 import E "github.com/sagernet/sing/common/exceptions"
 
-// validateMode accepts only modes implemented by this transport. Unsupported
-// XHTTP modes must not be silently mapped to a different wire protocol.
+// validateMode accepts only XHTTP wire modes implemented by this transport.
 func validateMode(mode string) error {
 	switch mode {
-	case "", "stream-one", "stream-up":
+	case "", "stream-one", "stream-up", "packet-up":
 		return nil
 	default:
 		return E.New("unsupported XHTTP mode: ", mode)
