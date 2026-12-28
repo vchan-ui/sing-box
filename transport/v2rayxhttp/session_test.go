@@ -116,3 +116,54 @@ func TestSplitSessionCloseDoesNotHoldMutexWhileClosingUpstream(t *testing.T) {
 		t.Fatal("session close did not finish")
 	}
 }
+
+func TestSplitSessionPathRequiresExactBaseAndSingleSegment(t *testing.T) {
+	server := &Server{path: "/xhttp"}
+	tests := []struct {
+		path string
+		want string
+		ok bool
+	}{
+		{path: "/xhttp/session-1", want: "session-1", ok: true},
+		{path: "/xhttp", ok: false},
+		{path: "/xhttp/", ok: false},
+		{path: "/xhttp-other/session-1", ok: false},
+		{path: "/xhttp/session-1/extra", ok: false},
+		{path: "/other/session-1", ok: false},
+	}
+	for _, test := range tests {
+		got, ok := server.parseSplitSessionPath(test.path)
+		if ok != test.ok || got != test.want {
+			t.Errorf("parseSplitSessionPath(%q) = (%q, %v), want (%q, %v)", test.path, got, ok, test.want, test.ok)
+		}
+	}
+}
+
+func TestSplitSessionPathAtRoot(t *testing.T) {
+	server := &Server{path: "/"}
+	if got, ok := server.parseSplitSessionPath("/id"); !ok || got != "id" {
+		t.Fatalf("root path parse = (%q, %v), want (id, true)", got, ok)
+	}
+	for _, path := range []string{"", "/", "//id", "/id/extra"} {
+		if got, ok := server.parseSplitSessionPath(path); ok {
+			t.Errorf("accepted invalid root session path %q as %q", path, got)
+		}
+	}
+}
+
+func TestExpiredSplitSessionRejectsAttachments(t *testing.T) {
+	session := &splitSession{ready: make(chan struct{}), done: make(chan struct{}), expired: true}
+	if session.setUpstream(io.NopCloser(strings.NewReader("late"))) {
+		t.Fatal("expired session accepted an upstream")
+	}
+	if session.setDownstream(context.Background(), httptest.NewRecorder(), nil, nil) {
+		t.Fatal("expired session accepted a downstream")
+	}
+	session.activateDownstream()
+	select {
+	case <-session.ready:
+		t.Fatal("expired session became ready")
+	default:
+	}
+	session.close()
+}
