@@ -80,8 +80,8 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 
 	outbound.dialer = tls.NewDialer(outboundDialer, tlsConfig)
 	if options.Transport != nil && options.Transport.Type != "" {
-		if options.Transport.Type == C.V2RayTransportTypeH2C {
-			return nil, E.New("AnyTLS requires TLS; h2c transport is not supported")
+		if !supportsAnyTLSTCPTransport(options.Transport.Type) {
+			return nil, E.New("unsupported AnyTLS transport: ", options.Transport.Type)
 		}
 		outbound.transport, err = v2ray.NewClientTransport(ctx, outboundDialer, outbound.server, *options.Transport, tlsConfig)
 		if err != nil { return nil, E.Cause(err, "create AnyTLS client transport: ", options.Transport.Type) }
