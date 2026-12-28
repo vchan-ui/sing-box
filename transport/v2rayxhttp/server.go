@@ -82,8 +82,13 @@ func (ss *splitSession) setDownstream(ctx context.Context, writer http.ResponseW
 	ss.remoteAddr = remote
 	ss.localAddr = local
 	ss.getContext = ctx
-	ss.signalReady()
 	return true
+}
+
+func (ss *splitSession) activateDownstream() {
+	ss.mu.Lock()
+	ss.signalReady()
+	ss.mu.Unlock()
 }
 
 func (ss *splitSession) signalReady() {
@@ -184,13 +189,17 @@ func (s *Server) removeSession(id string, session *splitSession) {
 
 func (s *Server) serveSplit(w http.ResponseWriter, r *http.Request) {
 	base := strings.TrimSuffix(s.path, "/")
-	if base == "" { base = "/" }
-	suffix := strings.TrimPrefix(r.URL.Path, base)
-	if !strings.HasPrefix(suffix, "/") {
-		http.NotFound(w, r)
-		return
+	var sessionID string
+	if base == "" {
+		sessionID = strings.TrimPrefix(r.URL.Path, "/")
+	} else {
+		suffix := strings.TrimPrefix(r.URL.Path, base)
+		if !strings.HasPrefix(suffix, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		sessionID = strings.TrimPrefix(suffix, "/")
 	}
-	sessionID := strings.TrimPrefix(suffix, "/")
 	if sessionID == "" || strings.Contains(sessionID, "/") || len(sessionID) > 128 {
 		http.NotFound(w, r)
 		return
@@ -220,6 +229,7 @@ func (s *Server) serveSplit(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		if flusher, ok := w.(http.Flusher); ok { flusher.Flush() }
+		session.activateDownstream()
 	}
 
 	select {
