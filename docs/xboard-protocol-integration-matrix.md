@@ -26,6 +26,7 @@ The shared V2Ray transport option and factory currently enumerate:
 
 - `http`
 - `h2` (TLS required)
+- `h2c` (cleartext HTTP/2, no TLS)
 - `h2c` (cleartext HTTP/2 prior-knowledge client/server)
 - `xhttp` (stream-one, stream-up and packet-up modes over HTTP/2 + TLS; other modes fail fast)
 - `ws`
