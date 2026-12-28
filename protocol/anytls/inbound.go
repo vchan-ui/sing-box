@@ -74,6 +74,9 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 	}
 	inbound.service = service
 	if options.Transport != nil && options.Transport.Type != "" {
+		if inbound.tlsConfig == nil {
+			return nil, C.ErrTLSRequired
+		}
 		if options.Transport.Type == C.V2RayTransportTypeH2C {
 			return nil, E.New("AnyTLS requires TLS; h2c transport is not supported")
 		}
@@ -126,7 +129,9 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 }
 
 func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
-	if h.tlsConfig != nil {
+	// A configured V2Ray transport already terminates TLS before handing its byte stream to AnyTLS.
+	// The native listener path still performs the AnyTLS TLS handshake here.
+	if h.transport == nil && h.tlsConfig != nil {
 		tlsConn, err := tls.ServerHandshake(ctx, conn, h.tlsConfig)
 		if err != nil {
 			N.CloseOnHandshakeFailure(conn, onClose, err)
