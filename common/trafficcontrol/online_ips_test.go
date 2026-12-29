@@ -75,7 +75,12 @@ func TestOnlineIPsReturnsIndependentSnapshot(t *testing.T) {
 	}
 }
 
-func parseTestAddr(value string) netip.Addr {\n\taddr, _ := netip.ParseAddr(value)\n\treturn addr\n}\n\nfunc equalStrings(left, right []string) bool {
+func parseTestAddr(value string) netip.Addr {
+	addr, _ := netip.ParseAddr(value)
+	return addr
+}
+
+func equalStrings(left, right []string) bool {
 	if len(left) != len(right) {
 		return false
 	}
