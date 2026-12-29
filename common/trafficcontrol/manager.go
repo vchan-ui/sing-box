@@ -130,6 +130,40 @@ func (m *Manager) Total() (uplinkTotal int64, downlinkTotal int64) {
 	return
 }
 
+// OnlineIPs returns the distinct remote IP addresses for each authenticated user
+// that currently has at least one tracked connection. The returned map and slices
+// are snapshots and can be safely retained by callers.
+func (m *Manager) OnlineIPs() map[string][]string {
+	byUser := make(map[string]map[string]struct{})
+	m.connections.Range(func(_ uuid.UUID, tracker Tracker) bool {
+		metadata := tracker.Metadata()
+		if metadata == nil || metadata.Metadata.User == "" {
+			return true
+		}
+		ip := metadata.Metadata.Source.Addr
+		if !ip.IsValid() {
+			return true
+		}
+		userIPs, loaded := byUser[metadata.Metadata.User]
+		if !loaded {
+			userIPs = make(map[string]struct{})
+			byUser[metadata.Metadata.User] = userIPs
+		}
+		userIPs[ip.Unmap().String()] = struct{}{}
+		return true
+	})
+	result := make(map[string][]string, len(byUser))
+	for user, ipSet := range byUser {
+		ips := make([]string, 0, len(ipSet))
+		for ip := range ipSet {
+			ips = append(ips, ip)
+		}
+		slices.Sort(ips)
+		result[user] = ips
+	}
+	return result
+}
+
 func (m *Manager) ConnectionsLen() int {
 	return m.connections.Len()
 }
