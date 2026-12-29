@@ -9,6 +9,7 @@ on:
       - testing
       - unstable
       - xboard/core-integration
+      - feature/xboard-user-control
     paths-ignore:
       - '**.md'
       - '.github/**'
@@ -20,6 +21,7 @@ on:
       - testing
       - unstable
       - xboard/core-integration
+      - feature/xboard-user-control
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
