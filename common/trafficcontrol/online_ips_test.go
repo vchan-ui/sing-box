@@ -31,7 +31,7 @@ func newTestTracker(t *testing.T, user string, ip string) *testTracker {
 	return &testTracker{
 		metadata: TrackerMetadata{
 			ID:        id,
-			Metadata:  adapter.InboundContext{User: user, Source: M.Socksaddr{Addr: netip.MustParseAddr(ip)}},
+			Metadata:  adapter.InboundContext{User: user, Source: M.Socksaddr{Addr: parseTestAddr(ip)}},
 			CreatedAt: time.Now(),
 		},
 	}
@@ -44,7 +44,7 @@ func TestOnlineIPsGroupsAndDeduplicatesByUser(t *testing.T) {
 	manager.join(newTestTracker(t, "alice", "192.0.2.11"))
 	manager.join(newTestTracker(t, "bob", "2001:db8::1"))
 	manager.join(newTestTracker(t, "", "198.51.100.1"))
-	manager.join(newTestTracker(t, "unknown-ip", "invalid IP"))
+	manager.join(newTestTracker(t, "unknown-ip", ""))
 
 	got := manager.OnlineIPs()
 	if len(got) != 2 {
@@ -75,7 +75,7 @@ func TestOnlineIPsReturnsIndependentSnapshot(t *testing.T) {
 	}
 }
 
-func equalStrings(left, right []string) bool {
+func parseTestAddr(value string) netip.Addr {\n\taddr, _ := netip.ParseAddr(value)\n\treturn addr\n}\n\nfunc equalStrings(left, right []string) bool {
 	if len(left) != len(right) {
 		return false
 	}
