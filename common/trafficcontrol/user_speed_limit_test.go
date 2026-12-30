@@ -1,7 +1,9 @@
 package trafficcontrol
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"golang.org/x/time/rate"
 )
@@ -74,5 +76,22 @@ func TestSetUserSpeedLimitsUpdatesExistingConnections(t *testing.T) {
 	}
 	if manager.userSpeedLimiter("user-b") == nil {
 		t.Fatal("new user must receive a limiter")
+	}
+}
+
+func TestWaitForRateEnforcesSharedDirectionalBudget(t *testing.T) {
+	limiter := newUserSpeedLimiter(1)
+	upload := limiter.upload.Load()
+	download := limiter.download.Load()
+	if !upload.AllowN(time.Now(), upload.Burst()) {
+		t.Fatal("failed to consume initial upload burst")
+	}
+	started := time.Now()
+	waitForRate(context.Background(), &limiter.upload, 16*1024)
+	if elapsed := time.Since(started); elapsed < 60*time.Millisecond {
+		t.Fatalf("upload wait was too short: %v", elapsed)
+	}
+	if !download.AllowN(time.Now(), 16*1024) {
+		t.Fatal("upload traffic must not consume the independent download budget")
 	}
 }
