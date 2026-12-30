@@ -28,6 +28,9 @@ func init() {
 		MethodName: "SyncDeviceState",
 		Handler:    _StatsService_SyncDeviceState_Handler,
 	}, grpc.MethodDesc{
+		MethodName: "SyncDeviceLimits",
+		Handler:    _StatsService_SyncDeviceLimits_Handler,
+	}, grpc.MethodDesc{
 		MethodName: "SyncUserSpeedLimits",
 		Handler:    _StatsService_SyncUserSpeedLimits_Handler,
 	}, grpc.MethodDesc{
@@ -50,6 +53,7 @@ type StatsService struct {
 	counters  map[string]*atomic.Int64
 	onlineIPProvider func() map[string][]string
 	deviceStateUpdater func(map[string][]string, map[string]int)
+	deviceLimitsUpdater func(map[string]int)
 	deviceStateInvalidator func()
 	userSpeedLimitUpdater func(map[string]int64)
 }
@@ -392,6 +396,52 @@ func _StatsService_SyncDeviceState_Handler(srv interface{}, ctx context.Context,
 }
 
  
+// SetDeviceLimitsUpdater installs the callback for metadata-only device limit updates.
+func (s *StatsService) SetDeviceLimitsUpdater(updater func(map[string]int)) {
+	s.access.Lock()
+	s.deviceLimitsUpdater = updater
+	s.access.Unlock()
+}
+
+// SyncDeviceLimits updates only per-user limits. It deliberately does not refresh
+// the global snapshot timestamp, which remains controlled by SyncDeviceState.
+func (s *StatsService) SyncDeviceLimits(ctx context.Context, request *QueryStatsResponse) (*QueryStatsResponse, error) {
+	limits := make(map[string]int)
+	for _, stat := range request.Stat {
+		if stat == nil || !strings.HasPrefix(stat.Name, "limit>>>") {
+			continue
+		}
+		user := strings.TrimPrefix(stat.Name, "limit>>>")
+		if user == "" || stat.Value < 0 {
+			continue
+		}
+		limits[user] = int(stat.Value)
+	}
+	s.access.Lock()
+	updater := s.deviceLimitsUpdater
+	s.access.Unlock()
+	if updater == nil {
+		return nil, E.New("device limits updater is not configured")
+	}
+	updater(limits)
+	return &QueryStatsResponse{}, nil
+}
+
+func _StatsService_SyncDeviceLimits_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryStatsResponse)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(*StatsService).SyncDeviceLimits(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{Server: srv, FullMethod: "/v2ray.core.app.stats.command.StatsService/SyncDeviceLimits"}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(*StatsService).SyncDeviceLimits(ctx, req.(*QueryStatsResponse))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SetDeviceStateInvalidator installs the callback used when the adapter loses
 // its authoritative WebSocket snapshot. Admission then fails open until resync.
 func (s *StatsService) SetDeviceStateInvalidator(invalidator func()) {
