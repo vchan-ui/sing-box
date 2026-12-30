@@ -130,3 +130,25 @@ func TestSpeedLimitedFlowTrackerShapesBeforeCounting(t *testing.T) {
 		t.Fatal("flow close must propagate to the underlying tracker")
 	}
 }
+
+
+func TestManagerClearDisablesAndRemovesXboardPolicies(t *testing.T) {
+	manager := NewManager()
+	manager.SetUserSpeedLimits(map[string]int64{"user-a": 12})
+	limiter := manager.userSpeedLimiter("user-a")
+	if limiter == nil || limiter.upload.Load() == nil {
+		t.Fatal("expected active user speed limiter before clear")
+	}
+
+	manager.Clear()
+
+	if manager.userSpeedLimiter("user-a") != nil {
+		t.Fatal("manager clear must remove user speed policy")
+	}
+	if limiter.upload.Load() != nil || limiter.download.Load() != nil {
+		t.Fatal("manager clear must disable limiter handles retained by existing connections")
+	}
+	if !manager.deviceSnapshotAt.IsZero() || len(manager.deviceIPs) != 0 || len(manager.deviceLimits) != 0 || len(manager.deviceReservations) != 0 {
+		t.Fatal("manager clear must remove device policy snapshot and reservations")
+	}
+}
