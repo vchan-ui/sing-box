@@ -38,8 +38,12 @@ func TestSetUserSpeedLimitsUsesMbpsAndClears(t *testing.T) {
 
 func TestSetUserSpeedLimitsUpdatesExistingConnections(t *testing.T) {
 	manager := NewManager()
-	manager.SetUserSpeedLimits(map[string]int64{"user-a": 8})
+	manager.SetUserSpeedLimits(map[string]int64{"user-a": 0})
 	shared := manager.userSpeedLimiter("user-a")
+	if shared == nil {
+		t.Fatal("unlimited users must still receive a stable limiter handle")
+	}
+	manager.SetUserSpeedLimits(map[string]int64{"user-a": 8})
 
 	manager.SetUserSpeedLimits(map[string]int64{"user-a": 16})
 	if manager.userSpeedLimiter("user-a") != shared {
