@@ -27,6 +27,9 @@ func init() {
 	}, grpc.MethodDesc{
 		MethodName: "SyncDeviceState",
 		Handler:    _StatsService_SyncDeviceState_Handler,
+	}, grpc.MethodDesc{
+		MethodName: "SyncUserSpeedLimits",
+		Handler:    _StatsService_SyncUserSpeedLimits_Handler,
 	})
 }
 
@@ -43,7 +46,8 @@ type StatsService struct {
 	access    sync.Mutex
 	counters  map[string]*atomic.Int64
 	onlineIPProvider func() map[string][]string
-	deviceStateUpdater func(map[string][]string, map[string]int, map[string]int64)
+	deviceStateUpdater func(map[string][]string, map[string]int)
+	userSpeedLimitUpdater func(map[string]int64)
 }
 
 func NewStatsService(options option.V2RayStatsServiceOptions) *StatsService {
@@ -322,7 +326,7 @@ func _StatsService_QueryOnlineIPs_Handler(srv interface{}, ctx context.Context, 
 
 // SetDeviceStateUpdater installs the callback that applies Xboard's global
 // device snapshot and per-user device limits to the traffic manager.
-func (s *StatsService) SetDeviceStateUpdater(updater func(map[string][]string, map[string]int, map[string]int64)) {
+func (s *StatsService) SetDeviceStateUpdater(updater func(map[string][]string, map[string]int)) {
 	s.access.Lock()
 	s.deviceStateUpdater = updater
 	s.access.Unlock()
@@ -334,7 +338,6 @@ func (s *StatsService) SetDeviceStateUpdater(updater func(map[string][]string, m
 func (s *StatsService) SyncDeviceState(ctx context.Context, request *QueryStatsResponse) (*QueryStatsResponse, error) {
 	devices := make(map[string][]string)
 	limits := make(map[string]int)
-	speedLimits := make(map[string]int64)
 	for _, stat := range request.Stat {
 		if stat == nil {
 			continue
@@ -357,12 +360,6 @@ func (s *StatsService) SyncDeviceState(ctx context.Context, request *QueryStatsR
 				continue
 			}
 			limits[user] = int(stat.Value)
-		case strings.HasPrefix(stat.Name, "speed>>>"):
-			user := strings.TrimPrefix(stat.Name, "speed>>>")
-			if user == "" {
-				continue
-			}
-			speedLimits[user] = stat.Value
 		}
 	}
 	s.access.Lock()
@@ -371,7 +368,7 @@ func (s *StatsService) SyncDeviceState(ctx context.Context, request *QueryStatsR
 	if updater == nil {
 		return nil, E.New("device state updater is not configured")
 	}
-	updater(devices, limits, speedLimits)
+	updater(devices, limits)
 	return &QueryStatsResponse{}, nil
 }
 
@@ -386,6 +383,53 @@ func _StatsService_SyncDeviceState_Handler(srv interface{}, ctx context.Context,
 	info := &grpc.UnaryServerInfo{Server: srv, FullMethod: "/v2ray.core.app.stats.command.StatsService/SyncDeviceState"}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(*StatsService).SyncDeviceState(ctx, req.(*QueryStatsResponse))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+ 
+// SetUserSpeedLimitUpdater installs the callback for Xboard per-user Mbps limits.
+func (s *StatsService) SetUserSpeedLimitUpdater(updater func(map[string]int64)) {
+	s.access.Lock()
+	s.userSpeedLimitUpdater = updater
+	s.access.Unlock()
+}
+
+// SyncUserSpeedLimits replaces the current per-user upload/download limits.
+// Stat names are encoded as speed>>>{uuid}; values are Mbps and zero is unlimited.
+func (s *StatsService) SyncUserSpeedLimits(ctx context.Context, request *QueryStatsResponse) (*QueryStatsResponse, error) {
+	limits := make(map[string]int64)
+	for _, stat := range request.Stat {
+		if stat == nil || !strings.HasPrefix(stat.Name, "speed>>>") {
+			continue
+		}
+		user := strings.TrimPrefix(stat.Name, "speed>>>")
+		if user == "" {
+			continue
+		}
+		limits[user] = stat.Value
+	}
+	s.access.Lock()
+	updater := s.userSpeedLimitUpdater
+	s.access.Unlock()
+	if updater == nil {
+		return nil, E.New("user speed limit updater is not configured")
+	}
+	updater(limits)
+	return &QueryStatsResponse{}, nil
+}
+
+func _StatsService_SyncUserSpeedLimits_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryStatsResponse)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(*StatsService).SyncUserSpeedLimits(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{Server: srv, FullMethod: "/v2ray.core.app.stats.command.StatsService/SyncUserSpeedLimits"}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(*StatsService).SyncUserSpeedLimits(ctx, req.(*QueryStatsResponse))
 	}
 	return interceptor(ctx, in, info, handler)
 }
