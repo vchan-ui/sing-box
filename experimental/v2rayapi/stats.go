@@ -30,6 +30,9 @@ func init() {
 	}, grpc.MethodDesc{
 		MethodName: "SyncUserSpeedLimits",
 		Handler:    _StatsService_SyncUserSpeedLimits_Handler,
+	}, grpc.MethodDesc{
+		MethodName: "InvalidateDeviceState",
+		Handler:    _StatsService_InvalidateDeviceState_Handler,
 	})
 }
 
@@ -47,6 +50,7 @@ type StatsService struct {
 	counters  map[string]*atomic.Int64
 	onlineIPProvider func() map[string][]string
 	deviceStateUpdater func(map[string][]string, map[string]int)
+	deviceStateInvalidator func()
 	userSpeedLimitUpdater func(map[string]int64)
 }
 
@@ -388,6 +392,41 @@ func _StatsService_SyncDeviceState_Handler(srv interface{}, ctx context.Context,
 }
 
  
+// SetDeviceStateInvalidator installs the callback used when the adapter loses
+// its authoritative WebSocket snapshot. Admission then fails open until resync.
+func (s *StatsService) SetDeviceStateInvalidator(invalidator func()) {
+	s.access.Lock()
+	s.deviceStateInvalidator = invalidator
+	s.access.Unlock()
+}
+
+// InvalidateDeviceState marks the current global device snapshot stale.
+func (s *StatsService) InvalidateDeviceState(ctx context.Context, request *QueryStatsResponse) (*QueryStatsResponse, error) {
+	s.access.Lock()
+	invalidator := s.deviceStateInvalidator
+	s.access.Unlock()
+	if invalidator == nil {
+		return nil, E.New("device state invalidator is not configured")
+	}
+	invalidator()
+	return &QueryStatsResponse{}, nil
+}
+
+func _StatsService_InvalidateDeviceState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryStatsResponse)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(*StatsService).InvalidateDeviceState(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{Server: srv, FullMethod: "/v2ray.core.app.stats.command.StatsService/InvalidateDeviceState"}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(*StatsService).InvalidateDeviceState(ctx, req.(*QueryStatsResponse))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SetUserSpeedLimitUpdater installs the callback for Xboard per-user Mbps limits.
 func (s *StatsService) SetUserSpeedLimitUpdater(updater func(map[string]int64)) {
 	s.access.Lock()
