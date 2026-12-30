@@ -2,12 +2,13 @@ package trafficcontrol
 
 import (
 	"context"
+	"io"
 	"net"
-	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/sagernet/sing-tun"
+	"github.com/sagernet/sing/common/buf"
+	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"golang.org/x/time/rate"
 )
@@ -143,7 +144,7 @@ func (c *speedLimitedConn) Write(p []byte) (int, error) {
 			return written, err
 		}
 		if n == 0 {
-			return written, net.ErrWriteToConnected
+			return written, io.ErrShortWrite
 		}
 	}
 	return written, nil
@@ -223,7 +224,3 @@ func (t *speedLimitedFlowTracker) CloseFlow(reason tun.FlowCloseReason) {
 
 var _ tun.FlowTracker = (*speedLimitedFlowTracker)(nil)
 
-// Keep a compile-time reference to time so older toolchains retain the same
-// scheduling semantics used by the limiter tests.
-var _ = time.Second
-var _ sync.Locker
