@@ -281,8 +281,16 @@ func (m *Manager) AdmitDevice(ctx context.Context, metadata adapter.InboundConte
 		reservations = make(map[netip.Addr]int)
 		m.deviceReservations[user] = reservations
 	}
-	if reservations[ip] == 0 && len(m.deviceIPs[user])+len(reservations) >= limit {
-		return nil, errors.New("Xboard device limit reached")
+	if reservations[ip] == 0 {
+		count := len(m.deviceIPs[user])
+		for reservedIP := range reservations {
+			if _, alreadyGlobal := m.deviceIPs[user][reservedIP]; !alreadyGlobal {
+				count++
+			}
+		}
+		if count >= limit {
+			return nil, errors.New("Xboard device limit reached")
+		}
 	}
 	reservations[ip]++
 	var once sync.Once
