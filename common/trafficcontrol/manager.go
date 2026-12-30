@@ -2,10 +2,10 @@ package trafficcontrol
 
 import (
 	"context"
+	"errors"
+	"net/netip"
 	"slices"
 	"sync"
-	"net/netip"
-	"errors"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -49,9 +49,9 @@ type Manager struct {
 	eventObserver   *observable.Observer[ConnectionEvent]
 
 	deviceStateAccess sync.Mutex
-	deviceIPs         map[string]map[netip.Addr]struct{}
-	deviceLimits      map[string]int
-	deviceSnapshotAt  time.Time
+	deviceIPs          map[string]map[netip.Addr]struct{}
+	deviceLimits       map[string]int
+	deviceSnapshotAt   time.Time
 	deviceReservations map[string]map[netip.Addr]int
 
 	speedLimitAccess sync.RWMutex
@@ -60,11 +60,11 @@ type Manager struct {
 
 func NewManager() *Manager {
 	return &Manager{
-		eventSubscriber: observable.NewSubscriber[ConnectionEvent](256),
-		deviceIPs: make(map[string]map[netip.Addr]struct{}),
-		deviceLimits: make(map[string]int),
+		eventSubscriber:    observable.NewSubscriber[ConnectionEvent](256),
+		deviceIPs:          make(map[string]map[netip.Addr]struct{}),
+		deviceLimits:       make(map[string]int),
 		deviceReservations: make(map[string]map[netip.Addr]int),
-		speedLimiters: make(map[string]*userSpeedLimiter),
+		speedLimiters:      make(map[string]*userSpeedLimiter),
 	}
 }
 
