@@ -35,6 +35,7 @@ type Tracker interface {
 }
 
 func (m *Manager) RoutedConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) net.Conn {
+	conn = newSpeedLimitedConn(conn, m.userSpeedLimiter(metadata.User))
 	upload := new(atomic.Int64)
 	download := new(atomic.Int64)
 	tracker := &connTracker{
@@ -47,6 +48,7 @@ func (m *Manager) RoutedConnection(ctx context.Context, conn net.Conn, metadata 
 }
 
 func (m *Manager) RoutedPacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) N.PacketConn {
+	conn = newSpeedLimitedPacketConn(conn, m.userSpeedLimiter(metadata.User))
 	upload := new(atomic.Int64)
 	download := new(atomic.Int64)
 	tracker := &packetConnTracker{
@@ -59,10 +61,10 @@ func (m *Manager) RoutedPacketConnection(ctx context.Context, conn N.PacketConn,
 }
 
 func (m *Manager) RoutedFlow(ctx context.Context, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) tun.FlowTracker {
-	return &flowTracker{
+	return newSpeedLimitedFlowTracker(&flowTracker{
 		metadata: m.newTrackerMetadata(metadata, matchedRule, matchOutbound, new(atomic.Int64), new(atomic.Int64)),
 		manager:  m,
-	}
+	}, m.userSpeedLimiter(metadata.User))
 }
 
 func (m *Manager) newTrackerMetadata(metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound, upload *atomic.Int64, download *atomic.Int64) TrackerMetadata {
