@@ -38,6 +38,28 @@ func TestSyncUserSpeedLimitsRequiresUpdater(t *testing.T) {
 }
 
 
+func TestSyncDeviceLimits(t *testing.T) {
+	service := NewStatsService(option.V2RayStatsServiceOptions{Enabled: true})
+	var got map[string]int
+	service.SetDeviceLimitsUpdater(func(limits map[string]int) { got = limits })
+	_, err := service.SyncDeviceLimits(context.Background(), &QueryStatsResponse{Stat: []*Stat{
+		{Name: "limit>>>user-a", Value: 4},
+		{Name: "limit>>>user-b", Value: 0},
+		{Name: "limit>>>", Value: 9},
+		{Name: "other>>>user-c", Value: 2},
+	}})
+	if err != nil { t.Fatalf("SyncDeviceLimits() error = %v", err) }
+	want := map[string]int{"user-a": 4, "user-b": 0}
+	if !reflect.DeepEqual(got, want) { t.Fatalf("device limits = %#v, want %#v", got, want) }
+}
+
+func TestSyncDeviceLimitsRequiresUpdater(t *testing.T) {
+	service := NewStatsService(option.V2RayStatsServiceOptions{Enabled: true})
+	if _, err := service.SyncDeviceLimits(context.Background(), &QueryStatsResponse{}); err == nil {
+		t.Fatal("expected an error when the device limits updater is not configured")
+	}
+}
+
 func TestInvalidateDeviceState(t *testing.T) {
 	service := NewStatsService(option.V2RayStatsServiceOptions{Enabled: true})
 	called := false
