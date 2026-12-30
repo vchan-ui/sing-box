@@ -36,3 +36,23 @@ func TestSyncUserSpeedLimitsRequiresUpdater(t *testing.T) {
 		t.Fatal("expected an error when the speed limit updater is not configured")
 	}
 }
+
+
+func TestInvalidateDeviceState(t *testing.T) {
+	service := NewStatsService(option.V2RayStatsServiceOptions{Enabled: true})
+	called := false
+	service.SetDeviceStateInvalidator(func() { called = true })
+	if _, err := service.InvalidateDeviceState(context.Background(), &QueryStatsResponse{}); err != nil {
+		t.Fatalf("InvalidateDeviceState() error = %v", err)
+	}
+	if !called {
+		t.Fatal("device state invalidator callback was not called")
+	}
+}
+
+func TestInvalidateDeviceStateRequiresInvalidator(t *testing.T) {
+	service := NewStatsService(option.V2RayStatsServiceOptions{Enabled: true})
+	if _, err := service.InvalidateDeviceState(context.Background(), &QueryStatsResponse{}); err == nil {
+		t.Fatal("expected an error when the device state invalidator is not configured")
+	}
+}
