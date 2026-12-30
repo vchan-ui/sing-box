@@ -45,9 +45,18 @@ func TestSetUserSpeedLimitsUpdatesExistingConnections(t *testing.T) {
 	}
 	manager.SetUserSpeedLimits(map[string]int64{"user-a": 8})
 
+	beforeUpdate := shared.upload.Load()
 	manager.SetUserSpeedLimits(map[string]int64{"user-a": 16})
 	if manager.userSpeedLimiter("user-a") != shared {
 		t.Fatal("existing connections must retain the shared mutable limiter")
+	}
+	updatedBucket := shared.upload.Load()
+	if updatedBucket == beforeUpdate {
+		t.Fatal("changed Mbps must replace the token bucket")
+	}
+	manager.SetUserSpeedLimits(map[string]int64{"user-a": 16})
+	if shared.upload.Load() != updatedBucket {
+		t.Fatal("unchanged Mbps must not reset token bucket burst")
 	}
 	if got, want := shared.upload.Load().Limit(), rate.Limit(2_000_000); got != want {
 		t.Fatalf("updated upload rate = %v bytes/s, want %v", got, want)
