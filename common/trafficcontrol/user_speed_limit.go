@@ -42,12 +42,12 @@ func (l *userSpeedLimiter) setMbps(mbps int64) {
 		return
 	}
 	bytesPerSecond := float64(mbps) * 1_000_000 / 8
-	burst := int(bytesPerSecond / 10)
-	if burst < minSpeedLimitBurst {
+	burst := maxSpeedLimitBurst
+	burstCandidate := bytesPerSecond / 10
+	if burstCandidate < float64(minSpeedLimitBurst) {
 		burst = minSpeedLimitBurst
-	}
-	if burst > maxSpeedLimitBurst {
-		burst = maxSpeedLimitBurst
+	} else if burstCandidate < float64(maxSpeedLimitBurst) {
+		burst = int(burstCandidate)
 	}
 	upload := rate.NewLimiter(rate.Limit(bytesPerSecond), burst)
 	download := rate.NewLimiter(rate.Limit(bytesPerSecond), burst)
