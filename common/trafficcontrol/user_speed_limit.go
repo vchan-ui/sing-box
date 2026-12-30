@@ -22,8 +22,9 @@ const (
 // userSpeedLimiter shares one upload and one download token bucket across all
 // connections belonging to a user. Xboard speed_limit is expressed in Mbps.
 type userSpeedLimiter struct {
-	upload   atomic.Pointer[rate.Limiter]
-	download atomic.Pointer[rate.Limiter]
+	limitMbps atomic.Int64
+	upload    atomic.Pointer[rate.Limiter]
+	download  atomic.Pointer[rate.Limiter]
 }
 
 func newUserSpeedLimiter(mbps int64) *userSpeedLimiter {
@@ -33,7 +34,7 @@ func newUserSpeedLimiter(mbps int64) *userSpeedLimiter {
 }
 
 func (l *userSpeedLimiter) setMbps(mbps int64) {
-	if l == nil {
+	if l == nil || l.limitMbps.Swap(mbps) == mbps {
 		return
 	}
 	if mbps <= 0 {
