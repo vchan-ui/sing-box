@@ -90,12 +90,6 @@ func (s *Server) SetUserSpeedLimitUpdater(updater func(map[string]int64)) {
 	}
 }
 
-func (s *Server) SetUserSpeedLimitUpdater(updater func(map[string]int64)) {
-	if s.statsService != nil {
-		s.statsService.SetUserSpeedLimitUpdater(updater)
-	}
-}
-
 func (s *Server) StatsService() adapter.ConnectionTracker {
 	return s.statsService
 }
