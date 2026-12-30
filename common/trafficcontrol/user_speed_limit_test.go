@@ -1,0 +1,65 @@
+package trafficcontrol
+
+import (
+	"testing"
+
+	"golang.org/x/time/rate"
+)
+
+func TestSetUserSpeedLimitsUsesMbpsAndClears(t *testing.T) {
+	manager := NewManager()
+	manager.SetUserSpeedLimits(map[string]int64{"user-a": 8})
+
+	limiter := manager.userSpeedLimiter("user-a")
+	if limiter == nil {
+		t.Fatal("expected a limiter for user-a")
+	}
+	upload := limiter.upload.Load()
+	download := limiter.download.Load()
+	if upload == nil || download == nil {
+		t.Fatal("expected upload and download limiters")
+	}
+	if got, want := upload.Limit(), rate.Limit(1_000_000); got != want {
+		t.Fatalf("upload rate = %v bytes/s, want %v", got, want)
+	}
+	if got, want := download.Limit(), rate.Limit(1_000_000); got != want {
+		t.Fatalf("download rate = %v bytes/s, want %v", got, want)
+	}
+
+	manager.SetUserSpeedLimits(map[string]int64{"user-a": 0})
+	if limiter.upload.Load() != nil || limiter.download.Load() != nil {
+		t.Fatal("zero Mbps must remove both directional limits")
+	}
+	manager.SetUserSpeedLimits(nil)
+	if manager.userSpeedLimiter("user-a") != nil {
+		t.Fatal("missing user must be removed from the limiter registry")
+	}
+}
+
+func TestSetUserSpeedLimitsUpdatesExistingConnections(t *testing.T) {
+	manager := NewManager()
+	manager.SetUserSpeedLimits(map[string]int64{"user-a": 8})
+	shared := manager.userSpeedLimiter("user-a")
+
+	manager.SetUserSpeedLimits(map[string]int64{"user-a": 16})
+	if manager.userSpeedLimiter("user-a") != shared {
+		t.Fatal("existing connections must retain the shared mutable limiter")
+	}
+	if got, want := shared.upload.Load().Limit(), rate.Limit(2_000_000); got != want {
+		t.Fatalf("updated upload rate = %v bytes/s, want %v", got, want)
+	}
+	if got, want := shared.download.Load().Limit(), rate.Limit(2_000_000); got != want {
+		t.Fatalf("updated download rate = %v bytes/s, want %v", got, want)
+	}
+
+	manager.SetUserSpeedLimits(map[string]int64{"user-b": 4})
+	if shared.upload.Load() != nil || shared.download.Load() != nil {
+		t.Fatal("removed user must be unlimited for already-open connections")
+	}
+	if manager.userSpeedLimiter("user-a") != nil {
+		t.Fatal("removed user must leave the registry")
+	}
+	if manager.userSpeedLimiter("user-b") == nil {
+		t.Fatal("new user must receive a limiter")
+	}
+}
