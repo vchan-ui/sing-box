@@ -78,9 +78,15 @@ func (s *Server) SetOnlineIPProvider(provider func() map[string][]string) {
 	}
 }
 
-func (s *Server) SetDeviceStateUpdater(updater func(map[string][]string, map[string]int, map[string]int64)) {
+func (s *Server) SetDeviceStateUpdater(updater func(map[string][]string, map[string]int)) {
 	if s.statsService != nil {
 		s.statsService.SetDeviceStateUpdater(updater)
+	}
+}
+
+func (s *Server) SetUserSpeedLimitUpdater(updater func(map[string]int64)) {
+	if s.statsService != nil {
+		s.statsService.SetUserSpeedLimitUpdater(updater)
 	}
 }
 
