@@ -225,12 +225,29 @@ func (m *Manager) CloseAllConnections() {
 
 func (m *Manager) Clear() {
 	m.closedConnectionsAccess.Lock()
-	defer m.closedConnectionsAccess.Unlock()
 	for element := m.closedConnections.Front(); element != nil; element = element.Next() {
 		m.closedUploadTotal += element.Value.Upload.Load()
 		m.closedDownloadTotal += element.Value.Download.Load()
 	}
 	m.closedConnections.Init()
+	m.closedConnectionsAccess.Unlock()
+
+	// Drop dynamic Xboard policy state when the traffic manager is stopped.
+	// Existing connection wrappers retain limiter handles, so disable those
+	// handles before removing them from the registry.
+	m.speedLimitAccess.Lock()
+	for user, limiter := range m.speedLimiters {
+		limiter.setMbps(0)
+		delete(m.speedLimiters, user)
+	}
+	m.speedLimitAccess.Unlock()
+
+	m.deviceStateAccess.Lock()
+	m.deviceIPs = make(map[string]map[netip.Addr]struct{})
+	m.deviceLimits = make(map[string]int)
+	m.deviceReservations = make(map[string]map[netip.Addr]int)
+	m.deviceSnapshotAt = time.Time{}
+	m.deviceStateAccess.Unlock()
 }
 
 const deviceSnapshotMaxAge = 90 * time.Second
