@@ -249,6 +249,16 @@ func (s *Server) removeSession(id string, session *splitSession) {
 
 const maxPacketPayload = 1 << 20
 
+func remoteSocksaddr(addr net.Addr) M.Socksaddr {
+	if addr == nil {
+		return M.Socksaddr{}
+	}
+	if socksaddr, ok := addr.(M.Socksaddr); ok {
+		return socksaddr
+	}
+	return M.ParseSocksaddr(addr.String())
+}
+
 func (s *Server) parseSessionPath(requestPath string) (string, []string, bool) {
 	base := strings.TrimSuffix(s.path, "/")
 	var suffix string
@@ -318,7 +328,7 @@ func (s *Server) servePacketUp(w http.ResponseWriter, r *http.Request) {
 		case <-session.ready:
 			session.startOnce.Do(func() {
 				conn := &splitServerConn{session: session}
-				s.handler.NewConnectionEx(session.getContext, conn, session.remoteAddr, M.Socksaddr{}, N.OnceClose(func(error) {
+				s.handler.NewConnectionEx(session.getContext, conn, remoteSocksaddr(session.remoteAddr), M.Socksaddr{}, N.OnceClose(func(error) {
 					session.close()
 					s.removeSession(sessionID, session)
 				}))
