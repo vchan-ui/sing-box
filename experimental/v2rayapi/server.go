@@ -72,6 +72,12 @@ func (s *Server) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	return nil
 }
 
+func (s *Server) SetOnlineIPProvider(provider func() map[string][]string) {
+	if s.statsService != nil {
+		s.statsService.SetOnlineIPProvider(provider)
+	}
+}
+
 func (s *Server) StatsService() adapter.ConnectionTracker {
 	return s.statsService
 }
