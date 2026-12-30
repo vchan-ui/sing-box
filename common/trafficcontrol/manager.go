@@ -6,6 +6,7 @@ import (
 	"sync"
 	"net/netip"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -53,6 +54,9 @@ type Manager struct {
 	deviceLimits      map[string]int
 	deviceSnapshotAt  time.Time
 	deviceReservations map[string]map[netip.Addr]int
+
+	speedLimitAccess sync.RWMutex
+	speedLimiters    map[string]*userSpeedLimiter
 }
 
 func NewManager() *Manager {
@@ -61,6 +65,7 @@ func NewManager() *Manager {
 		deviceIPs: make(map[string]map[netip.Addr]struct{}),
 		deviceLimits: make(map[string]int),
 		deviceReservations: make(map[string]map[netip.Addr]int),
+		speedLimiters: make(map[string]*userSpeedLimiter),
 	}
 }
 
