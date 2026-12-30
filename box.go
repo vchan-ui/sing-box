@@ -438,6 +438,9 @@ func New(options Options) (*Box, error) {
 			provider.SetOnlineIPProvider(trafficManager.OnlineIPs)
 			if deviceProvider, ok := v2rayServer.(interface { SetDeviceStateUpdater(func(map[string][]string, map[string]int)) }); ok {
 				deviceProvider.SetDeviceStateUpdater(trafficManager.SetDeviceState)
+				if invalidator, ok := v2rayServer.(interface { SetDeviceStateInvalidator(func()) }); ok {
+					invalidator.SetDeviceStateInvalidator(trafficManager.InvalidateDeviceState)
+				}
 				if speedProvider, ok := v2rayServer.(interface { SetUserSpeedLimitUpdater(func(map[string]int64)) }); ok {
 					speedProvider.SetUserSpeedLimitUpdater(trafficManager.SetUserSpeedLimits)
 				}
