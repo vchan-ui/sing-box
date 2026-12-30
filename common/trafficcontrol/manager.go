@@ -263,6 +263,32 @@ func (m *Manager) InvalidateDeviceState() {
 	m.deviceStateAccess.Unlock()
 }
 
+// SetDeviceLimits updates per-user device limits without refreshing the global IP snapshot.
+// This keeps snapshot freshness tied to the WebSocket feed while allowing user metadata
+// changes (plan limits, disablement, deletion) to take effect on the next adapter poll.
+func (m *Manager) SetDeviceLimits(limits map[string]int) {
+	nextLimits := make(map[string]int, len(limits))
+	for user, limit := range limits {
+		if user != "" {
+			nextLimits[user] = limit
+		}
+	}
+	m.deviceStateAccess.Lock()
+	defer m.deviceStateAccess.Unlock()
+	for user := range m.deviceLimits {
+		if _, exists := nextLimits[user]; !exists {
+			delete(m.deviceIPs, user)
+			delete(m.deviceReservations, user)
+		}
+	}
+	for user, limit := range nextLimits {
+		if limit <= 0 {
+			delete(m.deviceReservations, user)
+		}
+	}
+	m.deviceLimits = nextLimits
+}
+
 func (m *Manager) SetDeviceState(devices map[string][]string, limits map[string]int) {
 	next := make(map[string]map[netip.Addr]struct{}, len(devices))
 	for user, rawIPs := range devices {
