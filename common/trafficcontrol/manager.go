@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sync"
 	"net/netip"
+	"errors"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -281,7 +282,7 @@ func (m *Manager) AdmitDevice(ctx context.Context, metadata adapter.InboundConte
 		m.deviceReservations[user] = reservations
 	}
 	if reservations[ip] == 0 && len(m.deviceIPs[user])+len(reservations) >= limit {
-		return nil, E.New("Xboard device limit reached for user ", user)
+		return nil, errors.New("Xboard device limit reached")
 	}
 	reservations[ip]++
 	var once sync.Once
