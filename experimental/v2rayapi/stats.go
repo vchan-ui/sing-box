@@ -4,7 +4,6 @@ import (
 	"context"
 	"net"
 	"regexp"
-	"strconv"
 	"runtime"
 	"strings"
 	"sync"
@@ -332,7 +331,7 @@ func (s *StatsService) SetDeviceStateUpdater(updater func(map[string][]string, m
 // SyncDeviceState replaces the Core's device snapshot. Names are encoded as
 // device>>>{uuid}>>>{ip} and limit>>>{uuid}; an empty device IP is permitted
 // to retain a user whose current global device set is empty.
-func (s *StatsService) SyncDeviceState(ctx context.Context, request *QueryStatsRequest) (*QueryStatsResponse, error) {
+func (s *StatsService) SyncDeviceState(ctx context.Context, request *QueryStatsResponse) (*QueryStatsResponse, error) {
 	devices := make(map[string][]string)
 	limits := make(map[string]int)
 	for _, stat := range request.Stat {
@@ -370,7 +369,7 @@ func (s *StatsService) SyncDeviceState(ctx context.Context, request *QueryStatsR
 }
 
 func _StatsService_SyncDeviceState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(QueryStatsRequest)
+	in := new(QueryStatsResponse)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
@@ -379,7 +378,7 @@ func _StatsService_SyncDeviceState_Handler(srv interface{}, ctx context.Context,
 	}
 	info := &grpc.UnaryServerInfo{Server: srv, FullMethod: "/v2ray.core.app.stats.command.StatsService/SyncDeviceState"}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(*StatsService).SyncDeviceState(ctx, req.(*QueryStatsRequest))
+		return srv.(*StatsService).SyncDeviceState(ctx, req.(*QueryStatsResponse))
 	}
 	return interceptor(ctx, in, info, handler)
 }
