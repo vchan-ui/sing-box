@@ -255,6 +255,14 @@ const deviceSnapshotMaxAge = 90 * time.Second
 // SetDeviceState replaces the authoritative cross-node IP snapshot and per-user
 // limits supplied by the Xboard adapter. Empty IP sets are retained for users
 // with no active devices.
+// InvalidateDeviceState marks the last panel snapshot unusable without
+// discarding it. Admission fails open until a fresh WebSocket snapshot arrives.
+func (m *Manager) InvalidateDeviceState() {
+	m.deviceStateAccess.Lock()
+	m.deviceSnapshotAt = time.Time{}
+	m.deviceStateAccess.Unlock()
+}
+
 func (m *Manager) SetDeviceState(devices map[string][]string, limits map[string]int) {
 	next := make(map[string]map[netip.Addr]struct{}, len(devices))
 	for user, rawIPs := range devices {
