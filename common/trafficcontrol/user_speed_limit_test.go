@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sagernet/sing-tun"
 	"golang.org/x/time/rate"
 )
 
@@ -93,5 +94,39 @@ func TestWaitForRateEnforcesSharedDirectionalBudget(t *testing.T) {
 	}
 	if !download.AllowN(time.Now(), 16*1024) {
 		t.Fatal("upload traffic must not consume the independent download budget")
+	}
+}
+
+type testFlowTracker struct {
+	forward int
+	reverse int
+	closed  bool
+}
+
+func (t *testFlowTracker) AttachFlow(tun.FlowHandle) {}
+func (t *testFlowTracker) CountForward(n int) { t.forward += n }
+func (t *testFlowTracker) CountReverse(n int) { t.reverse += n }
+func (t *testFlowTracker) FlowEstablished() {}
+func (t *testFlowTracker) CloseFlow(tun.FlowCloseReason) { t.closed = true }
+
+func TestSpeedLimitedFlowTrackerShapesBeforeCounting(t *testing.T) {
+	limiter := newUserSpeedLimiter(1)
+	bucket := limiter.upload.Load()
+	if !bucket.AllowN(time.Now(), bucket.Burst()) {
+		t.Fatal("failed to consume initial upload burst")
+	}
+	base := new(testFlowTracker)
+	tracker := newSpeedLimitedFlowTracker(base, limiter)
+	started := time.Now()
+	tracker.CountForward(16 * 1024)
+	if elapsed := time.Since(started); elapsed < 60*time.Millisecond {
+		t.Fatalf("TUN flow was not rate limited before forwarding: %v", elapsed)
+	}
+	if base.forward != 16*1024 {
+		t.Fatalf("forwarded byte count = %d, want %d", base.forward, 16*1024)
+	}
+	tracker.CloseFlow(tun.FlowCloseFinished)
+	if !base.closed {
+		t.Fatal("flow close must propagate to the underlying tracker")
 	}
 }
