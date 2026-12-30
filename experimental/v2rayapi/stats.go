@@ -15,11 +15,16 @@ import (
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/bufio"
 	E "github.com/sagernet/sing/common/exceptions"
+	"google.golang.org/grpc"
 	N "github.com/sagernet/sing/common/network"
 )
 
 func init() {
 	StatsService_ServiceDesc.ServiceName = "v2ray.core.app.stats.command.StatsService"
+	StatsService_ServiceDesc.Methods = append(StatsService_ServiceDesc.Methods, grpc.MethodDesc{
+		MethodName: "QueryOnlineIPs",
+		Handler:    _StatsService_QueryOnlineIPs_Handler,
+	})
 }
 
 var (
@@ -34,6 +39,7 @@ type StatsService struct {
 	users     map[string]bool
 	access    sync.Mutex
 	counters  map[string]*atomic.Int64
+	onlineIPProvider func() map[string][]string
 }
 
 func NewStatsService(options option.V2RayStatsServiceOptions) *StatsService {
@@ -263,6 +269,51 @@ func (s *StatsService) GetSysStats(ctx context.Context, request *SysStatsRequest
 	}
 
 	return response, nil
+}
+
+
+// SetOnlineIPProvider installs the live connection snapshot source.
+func (s *StatsService) SetOnlineIPProvider(provider func() map[string][]string) {
+	s.access.Lock()
+	s.onlineIPProvider = provider
+	s.access.Unlock()
+}
+
+// QueryOnlineIPs returns active users and remote IPs. Stat names use
+// online>>>{user}>>>ip>>>{address}, reusing the existing V2Ray Stats protobuf.
+func (s *StatsService) QueryOnlineIPs(ctx context.Context, request *QueryStatsRequest) (*QueryStatsResponse, error) {
+	s.access.Lock()
+	provider := s.onlineIPProvider
+	s.access.Unlock()
+	if provider == nil {
+		return nil, E.New("online IP provider is not configured")
+	}
+	snapshot := provider()
+	response := new(QueryStatsResponse)
+	for user, ips := range snapshot {
+		for _, address := range ips {
+			if user == "" || address == "" {
+				continue
+			}
+			response.Stat = append(response.Stat, &Stat{Name: "online>>>" + user + ">>>ip>>>" + address, Value: 1})
+		}
+	}
+	return response, nil
+}
+
+func _StatsService_QueryOnlineIPs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryStatsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(*StatsService).QueryOnlineIPs(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{Server: srv, FullMethod: "/v2ray.core.app.stats.command.StatsService/QueryOnlineIPs"}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(*StatsService).QueryOnlineIPs(ctx, req.(*QueryStatsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func (s *StatsService) mustEmbedUnimplementedStatsServiceServer() {
