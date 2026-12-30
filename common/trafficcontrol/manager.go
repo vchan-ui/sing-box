@@ -6,7 +6,6 @@ import (
 	"sync"
 	"net/netip"
 	"errors"
-	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
