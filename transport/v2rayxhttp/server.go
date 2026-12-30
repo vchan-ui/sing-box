@@ -406,7 +406,7 @@ func (s *Server) serveSplit(w http.ResponseWriter, r *http.Request) {
 	case <-session.ready:
 		session.startOnce.Do(func() {
 			conn := &splitServerConn{session: session}
-			s.handler.NewConnectionEx(session.getContext, conn, session.remoteAddr, M.Socksaddr{}, N.OnceClose(func(error) {
+			s.handler.NewConnectionEx(session.getContext, conn, remoteSocksaddr(session.remoteAddr), M.Socksaddr{}, N.OnceClose(func(error) {
 				session.close()
 				s.removeSession(sessionID, session)
 			}))
