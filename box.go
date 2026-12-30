@@ -436,15 +436,23 @@ func New(options Options) (*Box, error) {
 			SetOnlineIPProvider(func() map[string][]string)
 		}); ok && trafficManager != nil {
 			provider.SetOnlineIPProvider(trafficManager.OnlineIPs)
-			if limitsProvider, ok := v2rayServer.(interface { SetDeviceLimitsUpdater(func(map[string]int)) }); ok {
+			if limitsProvider, ok := v2rayServer.(interface {
+				SetDeviceLimitsUpdater(func(map[string]int))
+			}); ok {
 				limitsProvider.SetDeviceLimitsUpdater(trafficManager.SetDeviceLimits)
 			}
-			if deviceProvider, ok := v2rayServer.(interface { SetDeviceStateUpdater(func(map[string][]string, map[string]int)) }); ok {
+			if deviceProvider, ok := v2rayServer.(interface {
+				SetDeviceStateUpdater(func(map[string][]string, map[string]int))
+			}); ok {
 				deviceProvider.SetDeviceStateUpdater(trafficManager.SetDeviceState)
-				if invalidator, ok := v2rayServer.(interface { SetDeviceStateInvalidator(func()) }); ok {
+				if invalidator, ok := v2rayServer.(interface {
+					SetDeviceStateInvalidator(func())
+				}); ok {
 					invalidator.SetDeviceStateInvalidator(trafficManager.InvalidateDeviceState)
 				}
-				if speedProvider, ok := v2rayServer.(interface { SetUserSpeedLimitUpdater(func(map[string]int64)) }); ok {
+				if speedProvider, ok := v2rayServer.(interface {
+					SetUserSpeedLimitUpdater(func(map[string]int64))
+				}); ok {
 					speedProvider.SetUserSpeedLimitUpdater(trafficManager.SetUserSpeedLimits)
 				}
 			}
