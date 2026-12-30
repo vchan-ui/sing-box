@@ -436,6 +436,9 @@ func New(options Options) (*Box, error) {
 			SetOnlineIPProvider(func() map[string][]string)
 		}); ok && trafficManager != nil {
 			provider.SetOnlineIPProvider(trafficManager.OnlineIPs)
+			if deviceProvider, ok := v2rayServer.(interface { SetDeviceStateUpdater(func(map[string][]string, map[string]int)) }); ok {
+				deviceProvider.SetDeviceStateUpdater(trafficManager.SetDeviceState)
+			}
 		}
 		if v2rayServer.StatsService() != nil {
 			router.AppendTracker(v2rayServer.StatsService())
