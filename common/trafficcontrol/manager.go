@@ -3,6 +3,7 @@ package trafficcontrol
 import (
 	"slices"
 	"sync"
+	"net/netip"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -44,11 +45,20 @@ type Manager struct {
 
 	eventSubscriber *observable.Subscriber[ConnectionEvent]
 	eventObserver   *observable.Observer[ConnectionEvent]
+
+	deviceStateAccess sync.Mutex
+	deviceIPs         map[string]map[netip.Addr]struct{}
+	deviceLimits      map[string]int
+	deviceSnapshotAt  time.Time
+	deviceReservations map[string]map[netip.Addr]int
 }
 
 func NewManager() *Manager {
 	return &Manager{
 		eventSubscriber: observable.NewSubscriber[ConnectionEvent](256),
+		deviceIPs: make(map[string]map[netip.Addr]struct{}),
+		deviceLimits: make(map[string]int),
+		deviceReservations: make(map[string]map[netip.Addr]int),
 	}
 }
 
@@ -215,4 +225,80 @@ func (m *Manager) Clear() {
 		m.closedDownloadTotal += element.Value.Download.Load()
 	}
 	m.closedConnections.Init()
+}
+
+const deviceSnapshotMaxAge = 90 * time.Second
+
+// SetDeviceState replaces the authoritative cross-node IP snapshot and per-user
+// limits supplied by the Xboard adapter. Empty IP sets are retained for users
+// with no active devices.
+func (m *Manager) SetDeviceState(devices map[string][]string, limits map[string]int) {
+	next := make(map[string]map[netip.Addr]struct{}, len(devices))
+	for user, rawIPs := range devices {
+		set := make(map[netip.Addr]struct{}, len(rawIPs))
+		for _, rawIP := range rawIPs {
+			ip, err := netip.ParseAddr(rawIP)
+			if err == nil {
+				set[ip.Unmap()] = struct{}{}
+			}
+		}
+		next[user] = set
+	}
+	nextLimits := make(map[string]int, len(limits))
+	for user, limit := range limits {
+		nextLimits[user] = limit
+	}
+	m.deviceStateAccess.Lock()
+	m.deviceIPs = next
+	m.deviceLimits = nextLimits
+	m.deviceSnapshotAt = time.Now()
+	m.deviceStateAccess.Unlock()
+}
+
+// AdmitDevice reserves a new source IP locally after checking the latest
+// cross-node snapshot. Stale snapshots fail open; strict atomic admission
+// across different nodes requires a panel-side atomic reservation API.
+func (m *Manager) AdmitDevice(ctx context.Context, metadata adapter.InboundContext) (func(), error) {
+	user := metadata.User
+	ip := metadata.Source.Addr
+	if user == "" || !ip.IsValid() {
+		return nil, nil
+	}
+	ip = ip.Unmap()
+
+	m.deviceStateAccess.Lock()
+	defer m.deviceStateAccess.Unlock()
+	limit := m.deviceLimits[user]
+	if limit <= 0 || m.deviceSnapshotAt.IsZero() || time.Since(m.deviceSnapshotAt) > deviceSnapshotMaxAge {
+		return nil, nil
+	}
+	if _, exists := m.deviceIPs[user][ip]; exists {
+		return nil, nil
+	}
+	reservations := m.deviceReservations[user]
+	if reservations == nil {
+		reservations = make(map[netip.Addr]int)
+		m.deviceReservations[user] = reservations
+	}
+	if reservations[ip] == 0 && len(m.deviceIPs[user])+len(reservations) >= limit {
+		return nil, E.New("Xboard device limit reached for user ", user)
+	}
+	reservations[ip]++
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			m.deviceStateAccess.Lock()
+			defer m.deviceStateAccess.Unlock()
+			if current := m.deviceReservations[user]; current != nil {
+				current[ip]--
+				if current[ip] <= 0 {
+					delete(current, ip)
+				}
+				if len(current) == 0 {
+					delete(m.deviceReservations, user)
+				}
+			}
+		})
+	}
+	return release, nil
 }
