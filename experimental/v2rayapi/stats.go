@@ -43,7 +43,7 @@ type StatsService struct {
 	access    sync.Mutex
 	counters  map[string]*atomic.Int64
 	onlineIPProvider func() map[string][]string
-	deviceStateUpdater func(map[string][]string, map[string]int)
+	deviceStateUpdater func(map[string][]string, map[string]int, map[string]int64)
 }
 
 func NewStatsService(options option.V2RayStatsServiceOptions) *StatsService {
@@ -322,7 +322,7 @@ func _StatsService_QueryOnlineIPs_Handler(srv interface{}, ctx context.Context, 
 
 // SetDeviceStateUpdater installs the callback that applies Xboard's global
 // device snapshot and per-user device limits to the traffic manager.
-func (s *StatsService) SetDeviceStateUpdater(updater func(map[string][]string, map[string]int)) {
+func (s *StatsService) SetDeviceStateUpdater(updater func(map[string][]string, map[string]int, map[string]int64)) {
 	s.access.Lock()
 	s.deviceStateUpdater = updater
 	s.access.Unlock()
@@ -334,6 +334,7 @@ func (s *StatsService) SetDeviceStateUpdater(updater func(map[string][]string, m
 func (s *StatsService) SyncDeviceState(ctx context.Context, request *QueryStatsResponse) (*QueryStatsResponse, error) {
 	devices := make(map[string][]string)
 	limits := make(map[string]int)
+	speedLimits := make(map[string]int64)
 	for _, stat := range request.Stat {
 		if stat == nil {
 			continue
@@ -356,6 +357,12 @@ func (s *StatsService) SyncDeviceState(ctx context.Context, request *QueryStatsR
 				continue
 			}
 			limits[user] = int(stat.Value)
+		case strings.HasPrefix(stat.Name, "speed>>>"):
+			user := strings.TrimPrefix(stat.Name, "speed>>>")
+			if user == "" {
+				continue
+			}
+			speedLimits[user] = stat.Value
 		}
 	}
 	s.access.Lock()
@@ -364,7 +371,7 @@ func (s *StatsService) SyncDeviceState(ctx context.Context, request *QueryStatsR
 	if updater == nil {
 		return nil, E.New("device state updater is not configured")
 	}
-	updater(devices, limits)
+	updater(devices, limits, speedLimits)
 	return &QueryStatsResponse{}, nil
 }
 
