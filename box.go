@@ -256,8 +256,9 @@ func New(options Options) (*Box, error) {
 	if err != nil {
 		return nil, E.Cause(err, "initialize router")
 	}
-	if needClashAPI || needAPIService || options.PlatformLogWriter != nil {
-		trafficManager := trafficcontrol.NewManager()
+	var trafficManager *trafficcontrol.Manager
+	if needClashAPI || needAPIService || options.PlatformLogWriter != nil || needV2RayAPI {
+		trafficManager = trafficcontrol.NewManager()
 		service.MustRegisterPtr(ctx, trafficManager)
 		router.AppendTracker(trafficManager)
 		internalServices = append(internalServices, trafficManager)
@@ -430,6 +431,11 @@ func New(options Options) (*Box, error) {
 		v2rayServer, err := experimental.NewV2RayServer(logFactory.NewLogger("v2ray-api"), common.PtrValueOrDefault(experimentalOptions.V2RayAPI))
 		if err != nil {
 			return nil, E.Cause(err, "create v2ray-server")
+		}
+		if provider, ok := v2rayServer.(interface {
+			SetOnlineIPProvider(func() map[string][]string)
+		}); ok && trafficManager != nil {
+			provider.SetOnlineIPProvider(trafficManager.OnlineIPs)
 		}
 		if v2rayServer.StatsService() != nil {
 			router.AppendTracker(v2rayServer.StatsService())
