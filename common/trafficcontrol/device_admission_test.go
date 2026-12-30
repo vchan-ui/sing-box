@@ -55,3 +55,25 @@ func TestAdmitDeviceFailsOpenWhenSnapshotIsStale(t *testing.T) {
 		t.Fatalf("stale snapshot should fail open: release=%v err=%v", release != nil, err)
 	}
 }
+
+
+func TestInvalidateDeviceStateFailsOpenUntilFreshSnapshot(t *testing.T) {
+	manager := NewManager()
+	manager.SetDeviceState(
+		map[string][]string{"user-a": {"192.0.2.1"}},
+		map[string]int{"user-a": 1},
+	)
+	manager.InvalidateDeviceState()
+
+	if release, err := manager.AdmitDevice(context.Background(), deviceMetadata("user-a", "192.0.2.2")); err != nil || release != nil {
+		t.Fatalf("invalidated snapshot must fail open: release=%v err=%v", release != nil, err)
+	}
+
+	manager.SetDeviceState(
+		map[string][]string{"user-a": {"192.0.2.1"}},
+		map[string]int{"user-a": 1},
+	)
+	if release, err := manager.AdmitDevice(context.Background(), deviceMetadata("user-a", "192.0.2.2")); err == nil || release != nil {
+		t.Fatalf("fresh snapshot must restore device limit enforcement: release=%v err=%v", release != nil, err)
+	}
+}
