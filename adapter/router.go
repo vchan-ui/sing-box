@@ -93,6 +93,13 @@ func JudgeFlow(router Router, metadata InboundContext, network uint8, source net
 	}
 }
 
+// DeviceAdmission checks an authenticated user's source IP against the latest
+// Xboard cross-node device snapshot. A returned release callback frees the
+// local reservation when the routed connection closes.
+type DeviceAdmission interface {
+	AdmitDevice(ctx context.Context, metadata InboundContext) (release func(), err error)
+}
+
 type ConnectionTracker interface {
 	RoutedConnection(ctx context.Context, conn net.Conn, metadata InboundContext, matchedRule Rule, matchOutbound Outbound) net.Conn
 	RoutedPacketConnection(ctx context.Context, conn N.PacketConn, metadata InboundContext, matchedRule Rule, matchOutbound Outbound) N.PacketConn
