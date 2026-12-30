@@ -84,6 +84,12 @@ func (s *Server) SetDeviceStateUpdater(updater func(map[string][]string, map[str
 	}
 }
 
+func (s *Server) SetDeviceStateInvalidator(invalidator func()) {
+	if s.statsService != nil {
+		s.statsService.SetDeviceStateInvalidator(invalidator)
+	}
+}
+
 func (s *Server) SetUserSpeedLimitUpdater(updater func(map[string]int64)) {
 	if s.statsService != nil {
 		s.statsService.SetUserSpeedLimitUpdater(updater)
