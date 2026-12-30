@@ -78,6 +78,12 @@ func (s *Server) SetOnlineIPProvider(provider func() map[string][]string) {
 	}
 }
 
+func (s *Server) SetDeviceStateUpdater(updater func(map[string][]string, map[string]int)) {
+	if s.statsService != nil {
+		s.statsService.SetDeviceStateUpdater(updater)
+	}
+}
+
 func (s *Server) StatsService() adapter.ConnectionTracker {
 	return s.statsService
 }
