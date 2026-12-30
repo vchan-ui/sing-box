@@ -1,6 +1,7 @@
 package v2rayapi
 
 import (
+	"context"
 	"reflect"
 	"testing"
 )
@@ -14,7 +15,7 @@ func TestSyncDeviceStateDecodesSnapshotAndLimits(t *testing.T) {
 			gotLimits = limits
 		},
 	}
-	_, err := service.SyncDeviceState(t.Context(), &QueryStatsResponse{Stat: []*Stat{
+	_, err := service.SyncDeviceState(context.Background(), &QueryStatsResponse{Stat: []*Stat{
 		{Name: "device>>>uuid-a>>>203.0.113.1", Value: 1},
 		{Name: "device>>>uuid-a>>>2001:db8::1", Value: 1},
 		{Name: "device>>>uuid-b>>>", Value: 1},
