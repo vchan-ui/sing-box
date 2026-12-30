@@ -88,7 +88,7 @@ func (m *Manager) SetUserSpeedLimits(limits map[string]int64) {
 		limiter.setMbps(limit)
 	}
 	for user, limit := range limits {
-		if user == "" || limit <= 0 {
+		if user == "" {
 			continue
 		}
 		if _, exists := m.speedLimiters[user]; !exists {
