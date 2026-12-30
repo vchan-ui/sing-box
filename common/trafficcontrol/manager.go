@@ -275,14 +275,13 @@ func (m *Manager) SetDeviceLimits(limits map[string]int) {
 	}
 	m.deviceStateAccess.Lock()
 	defer m.deviceStateAccess.Unlock()
-	for user := range m.deviceLimits {
+	for user := range m.deviceIPs {
 		if _, exists := nextLimits[user]; !exists {
 			delete(m.deviceIPs, user)
-			delete(m.deviceReservations, user)
 		}
 	}
-	for user, limit := range nextLimits {
-		if limit <= 0 {
+	for user := range m.deviceReservations {
+		if limit, exists := nextLimits[user]; !exists || limit <= 0 {
 			delete(m.deviceReservations, user)
 		}
 	}
