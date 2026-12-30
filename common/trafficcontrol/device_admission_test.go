@@ -1,6 +1,7 @@
 package trafficcontrol
 
 import (
+	"context"
 	"net/netip"
 	"testing"
 	"time"
@@ -20,7 +21,7 @@ func TestAdmitDeviceCountsUniqueGlobalAndLocalIPs(t *testing.T) {
 	manager := NewManager()
 	manager.SetDeviceState(map[string][]string{"user-a": {"192.0.2.1"}}, map[string]int{"user-a": 2})
 
-	if release, err := manager.AdmitDevice(t.Context(), deviceMetadata("user-a", "192.0.2.1")); err != nil || release != nil {
+	if release, err := manager.AdmitDevice(context.Background(), deviceMetadata("user-a", "192.0.2.1")); err != nil || release != nil {
 		t.Fatalf("existing global IP should be admitted without reservation: release=%v err=%v", release != nil, err)
 	}
 	releaseA, err := manager.AdmitDevice(t.Context(), deviceMetadata("user-a", "192.0.2.2"))
