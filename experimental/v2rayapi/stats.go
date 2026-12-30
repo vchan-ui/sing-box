@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"regexp"
+	"strconv"
 	"runtime"
 	"strings"
 	"sync"
@@ -24,6 +25,9 @@ func init() {
 	StatsService_ServiceDesc.Methods = append(StatsService_ServiceDesc.Methods, grpc.MethodDesc{
 		MethodName: "QueryOnlineIPs",
 		Handler:    _StatsService_QueryOnlineIPs_Handler,
+	}, grpc.MethodDesc{
+		MethodName: "SyncDeviceState",
+		Handler:    _StatsService_SyncDeviceState_Handler,
 	})
 }
 
@@ -40,6 +44,7 @@ type StatsService struct {
 	access    sync.Mutex
 	counters  map[string]*atomic.Int64
 	onlineIPProvider func() map[string][]string
+	deviceStateUpdater func(map[string][]string, map[string]int)
 }
 
 func NewStatsService(options option.V2RayStatsServiceOptions) *StatsService {
@@ -312,6 +317,69 @@ func _StatsService_QueryOnlineIPs_Handler(srv interface{}, ctx context.Context, 
 	info := &grpc.UnaryServerInfo{Server: srv, FullMethod: "/v2ray.core.app.stats.command.StatsService/QueryOnlineIPs"}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(*StatsService).QueryOnlineIPs(ctx, req.(*QueryStatsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// SetDeviceStateUpdater installs the callback that applies Xboard's global
+// device snapshot and per-user device limits to the traffic manager.
+func (s *StatsService) SetDeviceStateUpdater(updater func(map[string][]string, map[string]int)) {
+	s.access.Lock()
+	s.deviceStateUpdater = updater
+	s.access.Unlock()
+}
+
+// SyncDeviceState replaces the Core's device snapshot. Names are encoded as
+// device>>>{uuid}>>>{ip} and limit>>>{uuid}; an empty device IP is permitted
+// to retain a user whose current global device set is empty.
+func (s *StatsService) SyncDeviceState(ctx context.Context, request *QueryStatsRequest) (*QueryStatsResponse, error) {
+	devices := make(map[string][]string)
+	limits := make(map[string]int)
+	for _, stat := range request.Stat {
+		if stat == nil {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(stat.Name, "device>>>"):
+			parts := strings.SplitN(stat.Name, ">>>", 3)
+			if len(parts) != 3 || parts[1] == "" {
+				continue
+			}
+			if _, exists := devices[parts[1]]; !exists {
+				devices[parts[1]] = []string{}
+			}
+			if parts[2] != "" {
+				devices[parts[1]] = append(devices[parts[1]], parts[2])
+			}
+		case strings.HasPrefix(stat.Name, "limit>>>"):
+			user := strings.TrimPrefix(stat.Name, "limit>>>")
+			if user == "" {
+				continue
+			}
+			limits[user] = int(stat.Value)
+		}
+	}
+	s.access.Lock()
+	updater := s.deviceStateUpdater
+	s.access.Unlock()
+	if updater == nil {
+		return nil, E.New("device state updater is not configured")
+	}
+	updater(devices, limits)
+	return &QueryStatsResponse{}, nil
+}
+
+func _StatsService_SyncDeviceState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryStatsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(*StatsService).SyncDeviceState(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{Server: srv, FullMethod: "/v2ray.core.app.stats.command.StatsService/SyncDeviceState"}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(*StatsService).SyncDeviceState(ctx, req.(*QueryStatsRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
