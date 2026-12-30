@@ -162,6 +162,9 @@ func (r *Router) routeConnection(ctx context.Context, conn net.Conn, metadata ad
 	}
 	metadata.RouteOutbound = selectedOutbound.Tag()
 	metadata.OutboundChain = chain
+	if err := r.admitDevice(ctx, metadata, &onClose); err != nil {
+		return err
+	}
 	for _, tracker := range r.trackers {
 		conn = tracker.RoutedConnection(ctx, conn, metadata, selectedRule, selectedOutbound)
 	}
@@ -335,6 +338,9 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
 	}
 	metadata.RouteOutbound = selectedOutbound.Tag()
 	metadata.OutboundChain = chain
+	if err := r.admitDevice(ctx, metadata, &onClose); err != nil {
+		return err
+	}
 	for _, tracker := range r.trackers {
 		conn = tracker.RoutedPacketConnection(ctx, conn, metadata, selectedRule, selectedOutbound)
 	}
@@ -926,6 +932,25 @@ func (r *Router) actionResolve(ctx context.Context, metadata *adapter.InboundCon
 		metadata.DestinationAddresses = addresses
 		metadata.DestinationAddressesRouteOnly = action.RouteOnly
 		r.logger.DebugContext(ctx, "resolved [", strings.Join(F.MapToString(metadata.DestinationAddresses), " "), "]")
+	}
+	return nil
+}
+
+func (r *Router) admitDevice(ctx context.Context, metadata adapter.InboundContext, onClose *N.CloseHandlerFunc) error {
+	for _, tracker := range r.trackers {
+		admission, ok := tracker.(adapter.DeviceAdmission)
+		if !ok {
+			continue
+		}
+		release, err := admission.AdmitDevice(ctx, metadata)
+		if err != nil {
+			return err
+		}
+		if release != nil {
+			*onClose = N.AppendClose(*onClose, func(error) {
+				release()
+			})
+		}
 	}
 	return nil
 }
